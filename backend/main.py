@@ -4,6 +4,8 @@ import uuid
 import logging
 import tempfile
 import shutil
+import sqlite3
+import threading
 from typing import Optional
 from pydantic import BaseModel
 
@@ -60,21 +62,61 @@ ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 GENERIC_ERROR = "Can't generate a response at this moment due to some technical issue. Please try again shortly."
 
 # ---------------------------------------------------------------------
-# In-memory job store for /generate background jobs.
+# FIX: job store — previously `jobs: dict[str, dict] = {}`, pure in-memory.
 #
-# jobs[job_id] = {
-#     "status": "running" | "done" | "error",
-#     "zip_path": str | None,
-#     "detail": str | None,
-# }
+# Any process restart (the OOM-kill during screenshot capture that started
+# this investigation, or any other crash/redeploy) wiped this dict, so any
+# client polling /generate/status/{job_id} for an in-flight job got a
+# permanent 404 with no way to recover, even though the underlying pipeline
+# might otherwise have kept running or been retried.
 #
-# NOTE: This is process-local memory. If Railway restarts your instance
-# or runs multiple workers/replicas, jobs won't be visible across them.
-# For a single-instance deployment (the common case on Railway's free/
-# hobby tiers) this is fine. If you scale to multiple workers later,
-# swap this dict for Redis or a database table.
+# Swapped for a tiny SQLite-backed store instead. It's still local to this
+# process/container (same caveat as before if you run multiple replicas —
+# swap for Redis/Postgres in that case), but it now survives an in-process
+# crash and restart as long as the underlying file/volume persists, which
+# covers the actual failure mode observed in the logs.
+#
+# check_same_thread=False + a lock: background tasks run in Starlette's
+# threadpool (not the asyncio event loop thread), so multiple threads may
+# read/write concurrently.
 # ---------------------------------------------------------------------
-jobs: dict[str, dict] = {}
+_DB_PATH = os.environ.get("JOBS_DB_PATH", os.path.join(tempfile.gettempdir(), "jobs.db"))
+_db_lock = threading.Lock()
+_db = sqlite3.connect(_DB_PATH, check_same_thread=False)
+with _db_lock:
+    _db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS jobs (
+            job_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL,
+            zip_path TEXT,
+            detail TEXT
+        )
+        """
+    )
+    _db.commit()
+
+
+def set_job(job_id: str, status: str, zip_path: Optional[str] = None, detail: Optional[str] = None) -> None:
+    with _db_lock:
+        _db.execute(
+            "INSERT INTO jobs (job_id, status, zip_path, detail) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(job_id) DO UPDATE SET status=excluded.status, "
+            "zip_path=excluded.zip_path, detail=excluded.detail",
+            (job_id, status, zip_path, detail),
+        )
+        _db.commit()
+
+
+def get_job(job_id: str) -> Optional[dict]:
+    with _db_lock:
+        row = _db.execute(
+            "SELECT status, zip_path, detail FROM jobs WHERE job_id = ?",
+            (job_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return {"status": row[0], "zip_path": row[1], "detail": row[2]}
 
 
 # ---------------------------------------------------------------------
@@ -201,8 +243,9 @@ def run_generation_job(
     image_tmp_dir: Optional[str],
 ):
     """Runs the (slow) pipeline in a background thread and stores the
-    result/error in `jobs`. This is what lets /generate return instantly
-    instead of holding the HTTP connection open for the whole pipeline."""
+    result/error in the SQLite job store. This is what lets /generate return
+    instantly instead of holding the HTTP connection open for the whole
+    pipeline."""
     try:
         file_code = run_pipeline(prompt, reference_image_path)
     except Exception as e:
@@ -210,18 +253,19 @@ def run_generation_job(
         detail = GENERIC_ERROR
         if is_rate_limit_error(e):
             detail = GENERIC_ERROR  # keep message generic either way to the client
-        jobs[job_id] = {"status": "error", "zip_path": None, "detail": detail}
+        set_job(job_id, status="error", zip_path=None, detail=detail)
         return
     finally:
         if image_tmp_dir:
             shutil.rmtree(image_tmp_dir, ignore_errors=True)
 
     if not file_code:
-        jobs[job_id] = {
-            "status": "error",
-            "zip_path": None,
-            "detail": "No files were generated. Please try again.",
-        }
+        set_job(
+            job_id,
+            status="error",
+            zip_path=None,
+            detail="No files were generated. Please try again.",
+        )
         return
 
     work_dir = tempfile.mkdtemp()
@@ -240,11 +284,11 @@ def run_generation_job(
         zip_base = os.path.join(tempfile.gettempdir(), job_id)
         zip_path = shutil.make_archive(zip_base, "zip", work_dir)
 
-        jobs[job_id] = {"status": "done", "zip_path": zip_path, "detail": None}
+        set_job(job_id, status="done", zip_path=zip_path, detail=None)
 
     except Exception as e:
         logger.error(f"Zip creation failed [job={job_id}]: {e}", exc_info=True)
-        jobs[job_id] = {"status": "error", "zip_path": None, "detail": GENERIC_ERROR}
+        set_job(job_id, status="error", zip_path=None, detail=GENERIC_ERROR)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -309,7 +353,7 @@ def generate(
     # Enqueue the pipeline as a background job and return right away
     # -----------------------------
     job_id = str(uuid.uuid4())
-    jobs[job_id] = {"status": "running", "zip_path": None, "detail": None}
+    set_job(job_id, status="running", zip_path=None, detail=None)
 
     background_tasks.add_task(
         run_generation_job, job_id, prompt, reference_image_path, image_tmp_dir
@@ -323,7 +367,7 @@ def generate_status(job_id: str):
     """Lightweight poll endpoint — the frontend calls this every few
     seconds. Always returns fast regardless of how long the underlying
     pipeline takes."""
-    job = jobs.get(job_id)
+    job = get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Unknown job_id.")
     return {"status": job["status"], "detail": job["detail"]}
@@ -332,7 +376,7 @@ def generate_status(job_id: str):
 @app.get("/generate/download/{job_id}")
 def generate_download(job_id: str, thread_id: str = "project"):
     """Called once /generate/status/{job_id} reports status == 'done'."""
-    job = jobs.get(job_id)
+    job = get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Unknown job_id.")
     if job["status"] != "done":
