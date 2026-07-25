@@ -10,6 +10,8 @@ import time
 import base64
 import os
 import re
+import sys
+import subprocess
 import tempfile
 import traceback
 from pydantic import BaseModel, Field
@@ -17,7 +19,11 @@ from phase2_planner import research
 from dotenv import load_dotenv
 import uuid
 from e2b import Sandbox  # execution sandbox
-from playwright.sync_api import sync_playwright  # screenshot capture
+# NOTE: Playwright is no longer imported here. Screenshot capture now runs
+# in a separate OS process (screenshot_worker.py, invoked via subprocess.run
+# inside capture_screenshots below) so that a Chromium OOM-kill only takes
+# down that child process, never this one. See capture_screenshots' docstring
+# for the full rationale.
 
 load_dotenv()
 
@@ -2284,76 +2290,27 @@ def route_after_execution(state: State) -> str:
 
 # ---------------------------------------------------------------------------
 # Screenshot capture
+#
+# NOTE (FIX): this used to run Playwright/Chromium IN-PROCESS, inside the
+# same Python process as the rest of this LangGraph pipeline (and, in the
+# deployed app, the same process as Uvicorn/FastAPI). Launching headless
+# Chromium and rendering full-page screenshots is memory-hungry; on a
+# memory-constrained container that spiked RSS past the container's memory
+# limit, and the OS OOM-killer killed the ENTIRE process — not just this
+# function, not a catchable Python exception. That's why the deployment
+# logs showed Uvicorn cold-starting again mid-pipeline with no traceback
+# anywhere: the process was killed from outside, not from within.
+#
+# Fix: capture now shells out to `screenshot_worker.py`, a standalone script
+# that does all the Playwright/Chromium work in its own OS process. If that
+# child process gets OOM-killed, `subprocess.run` just sees a non-zero/
+# negative return code — the parent process (this one) is untouched, and
+# the existing screenshot_error / retry plumbing below (bump_screenshot_retry,
+# route_after_capture_screenshots) handles it exactly like any other capture
+# failure, no changes needed there.
 # ---------------------------------------------------------------------------
-def _capture(page, url, path):
-    """Open page and save screenshot. Retries page.goto/screenshot failures
-    (network hiccups, slow-rendering pages) — NOT browser launch failures,
-    which are handled one level up in capture_screenshots."""
-
-    for attempt in range(5):
-        try:
-            page.goto(
-                url,
-                wait_until="domcontentloaded",  # networkidle is unreliable on
-                timeout=30000,                   # pages with animations/polling
-            )
-
-            page.wait_for_load_state("load")
-            page.wait_for_timeout(2500)
-
-            page.evaluate("""
-            async () => {
-                if (document.fonts)
-                    await document.fonts.ready;
-            }
-            """)
-
-            # Trigger lazy-loaded elements
-            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-            page.wait_for_timeout(500)
-            page.evaluate("window.scrollTo(0,0)")
-            page.wait_for_timeout(500)
-
-            page.screenshot(
-                path=path,
-                full_page=True,
-                animations="disabled",
-            )
-
-            if not os.path.exists(path) or os.path.getsize(path) == 0:
-                raise RuntimeError(f"Screenshot file was not written or is empty: {path}")
-
-            return
-
-        except Exception:
-            if attempt == 4:
-                raise
-            page.wait_for_timeout(2000)
-
-
-def _diagnose_playwright_env():
-    """One-time diagnostic dump so a future 'Executable doesn't exist' failure
-    is immediately explainable from the logs instead of requiring a fresh
-    round of guessing. Cheap, so it's fine to run on every attempt."""
-    try:
-        from pathlib import Path
-        import playwright as _pw
-
-        print("=" * 60)
-        print("playwright version:", getattr(_pw, "__version__", "unknown"))
-        print("HOME:", os.environ.get("HOME"))
-        print("PLAYWRIGHT_BROWSERS_PATH:", os.environ.get("PLAYWRIGHT_BROWSERS_PATH"))
-
-        cache = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or (Path.home() / ".cache" / "ms-playwright"))
-        print("Expected browser cache dir:", cache)
-        print("Cache dir exists:", cache.exists())
-        if cache.exists():
-            for entry in cache.iterdir():
-                print("  found:", entry)
-        print("=" * 60)
-    except Exception as diag_err:
-        print(f"playwright_diagnostic_failed: {diag_err!r}")
-
+_SCREENSHOT_WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screenshot_worker.py")
+_SCREENSHOT_SUBPROCESS_TIMEOUT = 90  # seconds — generous enough for 3 sequential browser launches + captures
 
 MAX_SCREENSHOT_RETRIES = 2
 
@@ -2381,82 +2338,57 @@ def capture_screenshots(state: State) -> State:
     tablet_path = os.path.join(out_dir, f"tablet_{run_id}.png")
     mobile_path = os.path.join(out_dir, f"mobile_{run_id}.png")
 
-    last_error = None
+    try:
+        proc = subprocess.run(
+            [sys.executable, _SCREENSHOT_WORKER_PATH, url, desktop_path, tablet_path, mobile_path],
+            capture_output=True,
+            text=True,
+            timeout=_SCREENSHOT_SUBPROCESS_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        err = f"screenshot subprocess timed out after {_SCREENSHOT_SUBPROCESS_TIMEOUT}s"
+        print(f"screenshot_capture_failed: {err}")
+        return {"screenshot_spec": None, "screenshot_error": err}
+    except Exception as e:
+        err = f"failed to launch screenshot subprocess: {e!r}"
+        print(f"screenshot_capture_failed: {err}")
+        return {"screenshot_spec": None, "screenshot_error": err}
 
-    for launch_attempt in range(3):
-        browser = None
-        try:
-            _diagnose_playwright_env()
+    # Worker's own stderr (diagnostics + per-attempt retry logs + traceback on
+    # failure) is surfaced here so it still shows up in this process's logs,
+    # same as before when it printed in-process.
+    if proc.stderr:
+        print(f"screenshot_worker_stderr:\n{proc.stderr}")
 
-            with sync_playwright() as p:
-                browser = p.chromium.launch(
-                    headless=True,
-                    args=[
-                        "--no-sandbox",
-                        "--disable-setuid-sandbox",
-                        "--disable-dev-shm-usage",
-                        "--disable-gpu",
-                        "--disable-software-rasterizer",
-                        "--disable-background-networking",
-                        "--disable-extensions",
-                        "--disable-sync",
-                    ],
-                )
+    if proc.returncode != 0:
+        # A negative returncode means the child was killed by a signal (e.g.
+        # -9 / SIGKILL from an OOM-kill on the CHILD, which is exactly the
+        # failure mode this fix isolates away from the parent process).
+        if proc.returncode < 0:
+            err = f"screenshot worker was killed by signal {-proc.returncode} (likely OOM-killed)"
+        else:
+            # Try to pull the structured error out of stdout if the worker
+            # produced one; otherwise fall back to a generic message.
+            err = None
+            try:
+                parsed = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else None
+                if parsed and parsed.get("status") == "error":
+                    err = parsed.get("error")
+            except Exception:
+                pass
+            if not err:
+                err = f"screenshot worker exited with code {proc.returncode}"
+        print(f"screenshot_capture_failed: {err}")
+        return {"screenshot_spec": None, "screenshot_error": err}
 
-                try:
-                    context = browser.new_context()
-
-                    desktop = context.new_page()
-                    desktop.set_viewport_size({"width": 1920, "height": 1080})
-                    _capture(desktop, url, desktop_path)
-                    desktop.close()
-
-                    tablet = context.new_page()
-                    tablet.set_viewport_size({"width": 768, "height": 1024})
-                    _capture(tablet, url, tablet_path)
-                    tablet.close()
-
-                    mobile = context.new_page()
-                    mobile.set_viewport_size({"width": 390, "height": 844})
-                    _capture(mobile, url, mobile_path)
-                    mobile.close()
-
-                    context.close()
-                finally:
-                    try:
-                        browser.close()
-                    except Exception:
-                        pass
-
-            print("screenshots_captured")
-            return {
-                "screenshot_spec": ScreenshotSpec(
-                    desktop=desktop_path,
-                    tablet=tablet_path,
-                    mobile=mobile_path,
-                ),
-                "screenshot_error": None,
-            }
-
-        except Exception as e:
-            last_error = str(e)
-            print(f"screenshot_capture_failed (launch_attempt={launch_attempt + 1}/3)")
-            print(traceback.format_exc())
-
-            non_transient_markers = (
-                "Executable doesn't exist",
-                "shared libraries",
-                "cannot open shared object file",
-            )
-            if any(m in last_error for m in non_transient_markers):
-                print("screenshot_capture_non_transient_env_error — skipping further launch retries")
-                break
-
-            time.sleep(2)
-
+    print("screenshots_captured")
     return {
-        "screenshot_spec": None,
-        "screenshot_error": last_error,
+        "screenshot_spec": ScreenshotSpec(
+            desktop=desktop_path,
+            tablet=tablet_path,
+            mobile=mobile_path,
+        ),
+        "screenshot_error": None,
     }
 
 
