@@ -1,43 +1,50 @@
+"""Genesis pipeline: prompt (+ optional reference image) -> static site files.
+
+Entry point used by main.py:  run_pipeline(prompt, reference_image_path, progress)
+Returns: {files, project_name, stack, warnings}
+
+The live preview (preview.py) bundles ONLY index.html into one iframe srcdoc, so
+the planner is constrained to a single-page site (index.html + css + js).
+"""
+
 from langgraph.graph import StateGraph, START, END
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_groq import ChatGroq
-from langchain_openrouter import ChatOpenRouter
 from langchain_core.prompts import PromptTemplate
-from typing import TypedDict, List, Literal
+from typing import TypedDict, List, Literal, Callable
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.messages import HumanMessage
+import logging
 import time
 import base64
 import os
 import re
-import sys
-import subprocess
-import tempfile
-import traceback
 from pydantic import BaseModel, Field
-from phase2_planner import research
 from dotenv import load_dotenv
-import uuid
-from e2b import Sandbox  # execution sandbox
-# NOTE: Playwright is no longer imported here. Screenshot capture now runs
-# in a separate OS process (screenshot_worker.py, invoked via subprocess.run
-# inside capture_screenshots below) so that a Chromium OOM-kill only takes
-# down that child process, never this one. See capture_screenshots' docstring
-# for the full rationale.
 
 load_dotenv()
 
-model = ChatGoogleGenerativeAI(model="gemini-3.6-flash")
+logger = logging.getLogger("genesis.pipeline")
+
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+CODING_MODEL_NAME = os.getenv("GEMINI_CODING_MODEL", MODEL_NAME)
+EXTENDED_SPECS = os.getenv("GENESIS_EXTENDED_SPECS", "1").strip() != "0"
+
+
+def _build_llm(model_name: str) -> ChatGoogleGenerativeAI:
+    kwargs = dict(model=model_name, temperature=0.7, max_retries=8)
+    if "flash" in model_name.lower():
+        kwargs["thinking_budget"] = 0
+    return ChatGoogleGenerativeAI(**kwargs)
+
+
+model = _build_llm(MODEL_NAME)          # vision + structured specs
+spec_model = _build_llm(MODEL_NAME)     # text-only structured specs
+coding_model = _build_llm(CODING_MODEL_NAME)
+
 
 # ---------------------------------------------------------------------------
 # Schemas
 # ---------------------------------------------------------------------------
-class ScreenshotSpec(BaseModel):
-    desktop: str
-    tablet: str
-    mobile: str
-
-
 class ColorToken(BaseModel):
     name: str
     value: str
@@ -151,11 +158,7 @@ class PageSpec(BaseModel):
     sections: List[PageSection] = Field(description="Top-to-bottom ordered list of every section on the page")
 
 
-class research_need(BaseModel):
-    research_needed: Literal["true", "false"] = Field(description="whether the research is needed or not")
-
-
-# --- UX Spec ------------------------------------------------------
+# --- UX Spec -------------------------------------------------------------
 class UserFlow(BaseModel):
     flow_name: str = Field(description="e.g. 'First-time signup', 'Checkout'")
     entry_point: str = Field(description="Where the user starts this flow")
@@ -184,7 +187,7 @@ class UXSpec(BaseModel):
     error_handling_ux: str = Field(description="How errors are surfaced to the user across the product")
 
 
-# --- Component Spec ------------------------------------------------
+# --- Component Spec ------------------------------------------------------
 class ComponentVariant(BaseModel):
     variant_name: str = Field(description="e.g. 'primary', 'secondary', 'destructive'")
     description: str
@@ -212,7 +215,7 @@ class ComponentSpec(BaseModel):
     reuse_strategy: str = Field(description="How components should be composed/shared across screens to avoid duplication")
 
 
-# --- Interaction Spec ----------------------------------------------
+# --- Interaction Spec ----------------------------------------------------
 class InteractionRule(BaseModel):
     trigger: str = Field(description="e.g. 'click', 'hover', 'form submit', 'scroll into view'")
     element: str = Field(description="Which component/element this applies to")
@@ -230,7 +233,7 @@ class InteractionSpec(BaseModel):
     gesture_support: str = Field(description="Touch gestures supported, if any (swipe, drag, pinch); 'none' if not applicable")
 
 
-# --- Planning schemas -----------------------------------------------------
+# --- Planning schemas ----------------------------------------------------
 class fileplan(BaseModel):
     filename: str = Field(description="exact filename with extension")
     purpose: str = Field(description="one clear sentence on what this file does")
@@ -257,62 +260,15 @@ class all_files(BaseModel):
     files: List[fileplan]
 
 
-# --- Execution schema ------------------------------------------------
-class ExecutionResult(BaseModel):
-    status: Literal["success", "failed"]
-    url: str | None
-    sandbox_id: str | None
-    stack_detected: str
-    stderr: str | None
-
-
-# --- UI Review / Patch / Comparison schemas ---------------------------
-class UIIssue(BaseModel):
-    issue_id: str = Field(description="short unique id, e.g. 'ISS-1'")
-    severity: Literal["critical", "major", "minor"]
-    category: str = Field(description="e.g. 'layout', 'color', 'typography', 'spacing', 'responsiveness', 'accessibility', 'content', 'interaction'")
-    location: str = Field(description="Where on the page this issue is, e.g. 'hero section', 'nav bar', 'mobile footer'")
-    description: str = Field(description="What's wrong, concretely and specifically")
-    expected: str = Field(description="What the spec (design_system/design_direction/ux/component/interaction) says it should look like")
-    observed: str = Field(description="What the screenshot actually shows")
-    affected_viewport: List[str] = Field(description="Which of desktop/tablet/mobile this issue is visible on")
-
-
-class UIReviewResult(BaseModel):
-    quality_score: int = Field(description="0-100 overall quality score against the established spec")
-    summary: str = Field(description="Two or three sentence overall assessment of the current build")
-    issues: List[UIIssue] = Field(description="Concrete, specific issues found — empty list if none")
-    meets_bar: bool = Field(description="True if quality_score/issues are acceptable to ship as-is, false if another patch pass is needed")
-
-
-class PatchItem(BaseModel):
-    filename: str = Field(description="Exact filename to modify, must match an existing generated file")
-    change_description: str = Field(description="Concrete, specific instruction describing exactly what to change in this file and why")
-    related_issue_ids: List[str] = Field(description="issue_id values from the review this change addresses")
-    change_type: str = Field(description="e.g. style, layout, content, behavior, accessibility, responsive")
-
-
-class PatchPlan(BaseModel):
-    patches: List[PatchItem] = Field(description="File-level change instructions — no code, just precise instructions")
-    reasoning: str = Field(description="Why these specific changes address the reviewed issues, and why nothing else needs to change")
-
-
-class ComparisonResult(BaseModel):
-    improved: bool = Field(description="True if the AFTER screenshots are a genuine visual/functional improvement over BEFORE")
-    score_delta: int = Field(description="Estimated change in quality score, new minus old (can be negative)")
-    reasoning: str = Field(description="Concrete comparison of what changed between before/after screenshots")
-    remaining_concerns: List[str] = Field(description="Anything still not matching spec after this patch pass")
-
-
 class State(TypedDict):
     prompt: str
     reference_image_path: str
+    _progress: Callable | None
     new_request: str
     overall_image_design: PageSpec | None
     design_direction: DesignDirection | None
     design_direction_summary: str
     image_description: str
-    research_needed: Literal["true", "false"]
     research: RequirementSpec
     product_specification: ProductSpec
     design_system: DesignSystemSpec | None
@@ -326,32 +282,12 @@ class State(TypedDict):
     research_context: str
     fileplans: all_files
     file_code: dict[str, str]
-    execution_result: ExecutionResult
-    retry_count: int
-    screenshot_spec: ScreenshotSpec | None
-    screenshot_error: str | None         # last screenshot-capture exception message, if any
-    screenshot_retry_count: int          # retry counter dedicated to capture_screenshots
-    project_dir: str                          # stable run id/dir reused across patch passes
-    review_result: UIReviewResult | None
-    patch_plan: PatchPlan | None
-    previous_screenshot_spec: ScreenshotSpec | None
-    comparison_result: ComparisonResult | None
-    ui_review_retry_count: int
-    pre_patch_file_code: dict[str, str] | None  # snapshot of file_code taken before a patch pass,
-                                                 # so a regression can be rolled back instead of silently kept
-    reverted_due_to_regression: bool            # flag set by regression_guard, used for routing
-    static_check_findings: List[str]            # deterministic pre-flight findings fed into review/patch
+    static_check_findings: List[str]
 
 
-groq_model = ChatGroq(model="llama-3.3-70b-versatile")
-
-# coding_model: kept on OpenRouter per your requirement, but now env-configurable — see
-# CODING_MODEL_NAME below. openai/gpt-oss-20b:free benchmarks competitively for coding among
-# free options, but it's still a small, free, rate-limited model — see strip_think_tags()
-# and detect_common_bugs() below, and the comments on code_generator/patch_generator, for the
-# practical consequences of that choice.
-coding_model = ChatGoogleGenerativeAI(model="gemini-3.6-flash")
-
+# ---------------------------------------------------------------------------
+# Prompt templates
+# ---------------------------------------------------------------------------
 DESIGN_SYSTEM_TEMPLATE = """You are the design systems lead at a studio that builds durable, reusable
 visual languages — not one-off page styles. Your job is to convert a requirement spec and a product's
 strategic identity into a complete set of DESIGN TOKENS: the atomic visual rules every component,
@@ -455,7 +391,7 @@ CONSISTENCY RULES
 - Do not invent tokens beyond what the schema asks for.
 - Ensure at least one text/background color pair achieves a WCAG AA contrast ratio of 4.5:1 or
   higher — this is verified automatically downstream, and a failing pair will be flagged as a
-  defect and sent back for patching.
+  defect.
 ---
 OUTPUT FORMAT
 Return ONLY a valid JSON object (no markdown fences, no commentary) matching exactly this schema:
@@ -478,6 +414,10 @@ behavior every later design/dev step will build against.
 You are NOT choosing colors, fonts, or component visuals — that belongs to the design system and
 component spec. You ARE deciding what screens exist, how a user moves between them, and what
 happens when things go wrong or are empty.
+
+DELIVERY CONSTRAINT: the product ships as a SINGLE-PAGE static site (one index.html). "Screens" are
+therefore sections or views inside that one page, reached through in-page navigation — not separate
+HTML pages. Keep the screen list proportionate to that.
 ---
 INPUT: Requirement Specification
 project_name: {project_name}
@@ -496,7 +436,7 @@ personality: {personality}
 emotional_goal: {emotional_goal}
 ---
 INSTRUCTIONS
-1. SCREENS — Enumerate every screen/page this project actually needs to fulfil core_features and
+1. SCREENS — Enumerate every screen/view this project actually needs to fulfil core_features and
    primary_goal. Do not invent screens core_features don't justify; do not omit a screen a listed
    feature clearly requires. Each screen needs a single, clear purpose.
 2. NAVIGATION — Decide one concrete navigation_pattern appropriate to project_type and target_users
@@ -577,7 +517,7 @@ INSTRUCTIONS
 6. Keep component_type as atomic-design tiering (atom/molecule/organism) so dependency order between
    components is clear (atoms have no sub-components; organisms compose molecules/atoms).
 7. naming_convention and reuse_strategy must be concrete enough for a code generator to follow
-   mechanically, not general engineering advice.
+   mechanically, not general engineering advice. Components are plain HTML/CSS classes (no framework).
 ---
 CONSISTENCY RULES
 - Every component must be traceable to at least one screen's key_elements.
@@ -651,16 +591,12 @@ Return ONLY a valid JSON object (no markdown fences, no commentary) matching exa
 }}
 """
 
+
 # ---------------------------------------------------------------------------
-# Helper: strip reasoning traces
+# Helpers
 # ---------------------------------------------------------------------------
 def strip_think_tags(text: str) -> str:
-    """Some OpenRouter models (reasoning models, and some free-tier models
-    under load) prepend a <think>...</think> reasoning block before the actual
-    answer. CODE_GEN_TEMPLATE and PATCH_GEN_TEMPLATE both require the response's
-    first character to be raw code — an unstripped reasoning block breaks that
-    contract and corrupts the generated file. Applied to every coding_model
-    response before it's used."""
+    """Remove reasoning blocks and markdown fences so the response is raw code."""
     if not text:
         return text
     cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
@@ -672,30 +608,11 @@ def strip_think_tags(text: str) -> str:
     return cleaned.strip()
 
 
-# ---------------------------------------------------------------------------
-# Helper: infer a file's language from its extension. Used as a safety net
-# when the planner model (language is optional in the fileplan schema — see
-# FIX note on the fileplan class above) omits the `language` field for a
-# file entry. Kept intentionally small/deterministic rather than another LLM
-# call — this only needs to be "good enough" for code_generator's prompt
-# context, not authoritative.
-# ---------------------------------------------------------------------------
 _EXTENSION_LANGUAGE_MAP = {
-    ".html": "HTML", ".htm": "HTML",
-    ".css": "CSS",
+    ".html": "HTML", ".htm": "HTML", ".css": "CSS",
     ".js": "JavaScript", ".mjs": "JavaScript", ".jsx": "JavaScript",
-    ".ts": "TypeScript", ".tsx": "TypeScript",
-    ".py": "Python",
-    ".json": "JSON",
-    ".md": "Markdown",
-    ".sh": "Bash",
-    ".yml": "YAML", ".yaml": "YAML",
-    ".txt": "Text",
-    ".cpp": "C++", ".c": "C", ".h": "C/C++ Header",
-    ".java": "Java",
-    ".go": "Go",
-    ".rb": "Ruby",
-    ".sql": "SQL",
+    ".ts": "TypeScript", ".tsx": "TypeScript", ".py": "Python",
+    ".json": "JSON", ".md": "Markdown", ".svg": "SVG", ".txt": "Text",
 }
 
 
@@ -704,40 +621,31 @@ def infer_language(filename: str, fallback: str = "") -> str:
     return _EXTENSION_LANGUAGE_MAP.get(ext, fallback or "Text")
 
 
-# ---------------------------------------------------------------------------
-# Shared retry wrapper for structured-output chain.invoke() calls (planner,
-# patch_planner, and any future node using groq_model.with_structured_output).
-# ---------------------------------------------------------------------------
 def invoke_structured_with_retry(chain, payload: dict, node_name: str, max_attempts: int = 3):
+    """Retry a structured-output chain. Also retries when the model returns None
+    (Gemini occasionally does), which would otherwise crash downstream on attribute access."""
     last_err = None
     for attempt in range(1, max_attempts + 1):
         try:
-            return chain.invoke(payload)
-        except Exception as e:
+            result = chain.invoke(payload)
+            if result is None:
+                raise ValueError("model returned no structured result")
+            return result
+        except Exception as e:  # noqa: BLE001
             last_err = e
             err_name = type(e).__name__
-            is_rate_limit = "RateLimit" in err_name or "429" in str(e) or "rate_limit" in str(e).lower()
-            print(f"{node_name}_invoke_failed (attempt {attempt}/{max_attempts}, {err_name}): {e!r}")
+            is_rate_limit = "RateLimit" in err_name or "429" in str(e) or "rate_limit" in str(e).lower() \
+                or "resource_exhausted" in str(e).lower()
+            logger.warning("%s_invoke_failed (attempt %d/%d, %s): %r", node_name, attempt, max_attempts, err_name, e)
             if attempt == max_attempts:
                 break
             if is_rate_limit:
-                delay = 15 * attempt  # 15s, 30s, ... - give the TPM window room to reset
-                print(f"{node_name}_rate_limited: sleeping {delay}s before retry")
-                time.sleep(delay)
-            # else: schema/tool-call failure - retry immediately, fresh sample
+                time.sleep(15 * attempt)
     raise last_err
 
 
 # ---------------------------------------------------------------------------
-# Deterministic static-analysis pass over generated code.
-#
-# The vision-model UI reviewer is unreliable for several specific, very common
-# failure modes. Everything in this section is 100% mechanically detectable
-# from the file_code dict (and, where noted, the design_system object) — no
-# vision call needed, no chance of the model missing it. Findings are
-# force-injected as synthetic critical/major issues in ui_reviewer, so the
-# patch loop cannot ship past them even if the vision reviewer's assessment
-# is generous.
+# Deterministic static analysis of generated files
 # ---------------------------------------------------------------------------
 _LINK_HREF_RE = re.compile(r'<link[^>]+href=["\']([^"\']+)["\']', re.IGNORECASE)
 _SCRIPT_SRC_RE = re.compile(r'<script[^>]+src=["\']([^"\']+)["\']', re.IGNORECASE)
@@ -750,6 +658,7 @@ _IMG_TAG_RE = re.compile(r'<img\b[^>]*>', re.IGNORECASE)
 _ANCHOR_TAG_RE = re.compile(r'<a\b[^>]*>', re.IGNORECASE)
 _HREF_VALUE_RE = re.compile(r'href\s*=\s*["\']([^"\']*)["\']', re.IGNORECASE)
 _VIEWPORT_META_RE = re.compile(r'<meta[^>]+name=["\']viewport["\']', re.IGNORECASE)
+_ID_ATTR_RE = re.compile(r'\bid\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
 
 
 def _is_external_ref(ref: str) -> bool:
@@ -760,6 +669,10 @@ def detect_common_bugs(file_code: dict[str, str]) -> List[str]:
     findings: List[str] = []
     filenames = set(file_code.keys())
     basenames = {os.path.basename(fn) for fn in filenames}
+    html_files = {fn: c for fn, c in file_code.items() if fn.lower().endswith((".html", ".htm"))}
+    all_ids: set[str] = set()
+    for c in html_files.values():
+        all_ids.update(_ID_ATTR_RE.findall(c))
 
     for fname, content in file_code.items():
         ext = os.path.splitext(fname)[1].lower()
@@ -769,61 +682,54 @@ def detect_common_bugs(file_code: dict[str, str]) -> List[str]:
                 if clean and not _is_external_ref(href) and clean not in filenames and os.path.basename(clean) not in basenames:
                     findings.append(
                         f"{fname}: <link href=\"{href}\"> does not match any generated file — "
-                        f"this stylesheet will 404 and the page will fall back to unstyled browser defaults."
+                        f"this stylesheet will 404 and the page will fall back to unstyled defaults."
                     )
             for src in _SCRIPT_SRC_RE.findall(content):
                 clean = src.split("?")[0].split("#")[0].lstrip("./")
                 if clean and not _is_external_ref(src) and clean not in filenames and os.path.basename(clean) not in basenames:
                     findings.append(
                         f"{fname}: <script src=\"{src}\"> does not match any generated file — "
-                        f"this script will fail to load and any JS-driven behavior will be broken."
+                        f"this script will fail to load."
                     )
 
-            # NEW: missing alt text on <img> tags — accessibility defect, mechanically detectable.
             for img_tag in _IMG_TAG_RE.findall(content):
                 if "alt=" not in img_tag.lower():
-                    findings.append(
-                        f"{fname}: an <img> tag is missing an alt attribute — "
-                        f"screen readers cannot describe it, and it fails basic accessibility requirements. "
-                        f"Tag: {img_tag[:80]}"
-                    )
+                    findings.append(f"{fname}: an <img> tag is missing an alt attribute. Tag: {img_tag[:80]}")
 
-            # NEW: dead/empty links — href="" or href="#" with no real destination.
             for a_tag in _ANCHOR_TAG_RE.findall(content):
                 m = _HREF_VALUE_RE.search(a_tag)
-                if m and m.group(1).strip() in ("", "#"):
-                    findings.append(
-                        f"{fname}: an <a> tag has an empty/placeholder href (\"{m.group(1)}\") — "
-                        f"this is a dead link. Tag: {a_tag[:80]}"
-                    )
+                if not m:
+                    continue
+                href = m.group(1).strip()
+                if href in ("", "#"):
+                    findings.append(f"{fname}: an <a> tag has an empty/placeholder href (\"{href}\"). Tag: {a_tag[:80]}")
+                elif href.startswith("#"):
+                    if href[1:] not in all_ids:
+                        findings.append(
+                            f"{fname}: link to \"{href}\" has no element with id=\"{href[1:]}\" — "
+                            f"the in-page link goes nowhere."
+                        )
+                elif not _is_external_ref(href) and not href.startswith(("mailto:", "tel:", "javascript:")):
+                    path = href.split("#")[0].split("?")[0].lower()
+                    if path.endswith((".html", ".htm")):
+                        findings.append(
+                            f"{fname}: link to local page \"{href}\" — the preview only renders index.html, "
+                            f"so this link will not work. Use an in-page anchor like #section-id instead."
+                        )
 
-            # NEW: missing responsive viewport meta tag — silently breaks the mobile
-            # responsive_behavior the ux_spec/design pipeline explicitly required.
             if "<head" in content.lower() and not _VIEWPORT_META_RE.search(content):
-                findings.append(
-                    f"{fname}: no <meta name=\"viewport\"> tag found — mobile responsive layout "
-                    f"will not render at the correct scale on real devices."
-                )
+                findings.append(f"{fname}: no <meta name=\"viewport\"> tag — mobile layout will not scale correctly.")
 
         if ext in (".html", ".htm", ".js", ".mjs", ".jsx", ".ts", ".tsx"):
             for bad in _LITERAL_BUG_PATTERNS:
                 if bad in content:
                     findings.append(
-                        f"{fname}: contains literal \"{bad}\" — almost certainly a data-binding/"
-                        f"field-name mismatch that will render as visible broken text (e.g. 'undefined')."
+                        f"{fname}: contains literal \"{bad}\" — almost certainly a data-binding mismatch "
+                        f"that renders as visible broken text."
                     )
     return findings
 
 
-# ---------------------------------------------------------------------------
-# NEW: WCAG contrast-ratio check, computed directly from design_system.colors
-# hex values — no vision call, no ambiguity. Pairs a color whose `usage`
-# mentions "text" against every color whose `usage` mentions "background" /
-# "surface" / "page", and flags any pair below the WCAG AA 4.5:1 threshold
-# for normal text. This is a heuristic pairing (usage strings aren't
-# structured data), but it's far more reliable than asking a vision model to
-# eyeball contrast from a screenshot.
-# ---------------------------------------------------------------------------
 def _hex_to_rgb(hex_value: str) -> tuple[int, int, int] | None:
     h = hex_value.strip().lstrip("#")
     if len(h) == 3:
@@ -853,80 +759,61 @@ def _contrast_ratio(hex1: str, hex2: str) -> float | None:
     return (lighter + 0.05) / (darker + 0.05)
 
 
-def check_color_contrast(colors: List["ColorToken"]) -> List[str]:
+def check_color_contrast(colors: List[ColorToken]) -> List[str]:
+    """Flags a text color only if it fails WCAG AA (4.5:1) against EVERY background token.
+    (Light text meant for dark sections is fine as long as some background works for it.)"""
     if not colors:
         return []
     text_colors = [c for c in colors if "text" in c.usage.lower()]
     bg_colors = [c for c in colors if any(k in c.usage.lower() for k in ("background", "surface", "page"))]
     if not text_colors or not bg_colors:
-        return []  # can't pair reliably — don't guess, just skip
+        return []
     findings: List[str] = []
     for t in text_colors:
-        for b in bg_colors:
-            ratio = _contrast_ratio(t.value, b.value)
-            if ratio is None:
-                continue
-            if ratio < 4.5:
-                findings.append(
-                    f"Low contrast: text color '{t.name}' ({t.value}) on background '{b.name}' "
-                    f"({b.value}) has a contrast ratio of {ratio:.2f}:1 — WCAG AA requires at "
-                    f"least 4.5:1 for normal body text. This pairing will be hard or impossible "
-                    f"to read for many users."
-                )
+        ratios = [r for r in (_contrast_ratio(t.value, b.value) for b in bg_colors) if r is not None]
+        if ratios and max(ratios) < 4.5:
+            findings.append(
+                f"Low contrast: text color '{t.name}' ({t.value}) reaches at most {max(ratios):.2f}:1 "
+                f"against any background token — WCAG AA requires 4.5:1 for body text."
+            )
     return findings
 
 
-# ---------------------------------------------------------------------------
-# NEW: verify any Google Font actually named in design_system.typography is
-# actually loaded somewhere in the generated files (via a Google Fonts
-# <link>, an @import, or an @font-face). Prevents the common failure where
-# the design system prescribes "Playfair Display" but the HTML never loads
-# it, so the browser silently falls back to a system serif and nobody
-# notices from the screenshots alone.
-# ---------------------------------------------------------------------------
 _SYSTEM_FONT_MARKERS = {
     "arial", "helvetica", "system-ui", "sans-serif", "serif", "monospace",
-    "-apple-system", "segoe ui", "ui-sans-serif", "ui-serif", "ui-monospace",
-    "times new roman", "courier new", "verdana", "tahoma", "georgia",
+    "-apple-system", "blinkmacsystemfont", "segoe ui", "ui-sans-serif", "ui-serif", "ui-monospace",
+    "times new roman", "courier new", "verdana", "tahoma", "georgia", "cursive", "fantasy",
 }
+
+
+def _font_family_name(font: str) -> str:
+    return (font or "").split(",")[0].strip().strip("'\"")
 
 
 def _looks_like_system_font(font_name: str) -> bool:
     return font_name.strip().lower() in _SYSTEM_FONT_MARKERS
 
 
-def check_font_loading(design_system: "DesignSystemSpec | None", file_code: dict[str, str]) -> List[str]:
+def check_font_loading(design_system: DesignSystemSpec | None, file_code: dict[str, str]) -> List[str]:
     if not design_system or not design_system.typography:
         return []
     combined = "\n".join(file_code.values()).lower()
     findings: List[str] = []
     seen: set[str] = set()
     for t in design_system.typography:
-        primary_font = t.font.split(",")[0].strip().strip("'\"")
+        primary_font = _font_family_name(t.font)
         if not primary_font or primary_font.lower() in seen or _looks_like_system_font(primary_font):
             continue
         seen.add(primary_font.lower())
-        variants = {
-            primary_font.lower(),
-            primary_font.lower().replace(" ", "+"),
-            primary_font.lower().replace(" ", "-"),
-        }
+        variants = {primary_font.lower(), primary_font.lower().replace(" ", "+"), primary_font.lower().replace(" ", "-")}
         if not any(v in combined for v in variants):
             findings.append(
                 f"design_system typography role '{t.role}' specifies font '{primary_font}', but no "
-                f"matching Google Fonts <link>, @import, or @font-face was found in any generated "
-                f"file — the page will silently fall back to a default system font instead."
+                f"Google Fonts <link>, @import, or @font-face was found — the page will fall back to a system font."
             )
     return findings
 
 
-# ---------------------------------------------------------------------------
-# NEW: verify CSS custom properties defined in :root are actually being
-# referenced elsewhere, rather than the same hex value being hardcoded
-# repeatedly. Catches the common case where a tokens file/section is
-# generated correctly but other files/sections ignore it and hardcode raw
-# values, defeating the whole point of the design_system's token discipline.
-# ---------------------------------------------------------------------------
 _ROOT_VAR_RE = re.compile(r'--([\w-]+)\s*:\s*(#[0-9a-fA-F]{3,8})')
 _HEX_COLOR_RE = re.compile(r'#[0-9a-fA-F]{3,8}\b')
 
@@ -942,44 +829,27 @@ def check_css_variable_usage(file_code: dict[str, str]) -> List[str]:
     if not var_map:
         return []
     findings: List[str] = []
-    for fname, content in file_code.items():
-        if not fname.endswith((".css", ".html", ".htm")):
-            continue
+    for fname, content in css_like.items():
         counts: dict[str, int] = {}
         for match in _HEX_COLOR_RE.findall(content):
             val = match.lower()
             if val in var_map:
                 counts[val] = counts.get(val, 0) + 1
         for val, count in counts.items():
-            # A single occurrence is likely the :root declaration itself; 3+ raw
-            # repeats elsewhere means the token is being bypassed, not reused.
             if count >= 3:
                 findings.append(
-                    f"{fname}: raw color value {val} (matches design token --{var_map[val]}) is "
-                    f"hardcoded {count} times instead of using var(--{var_map[val]}) — this "
-                    f"defeats the design system's token consistency and makes future theme "
-                    f"changes error-prone."
+                    f"{fname}: raw color {val} (design token --{var_map[val]}) is hardcoded {count} times "
+                    f"instead of using var(--{var_map[val]})."
                 )
     return findings
 
 
-# ---------------------------------------------------------------------------
-# NEW: lightweight, dependency-free syntax validation for HTML/CSS. Uses the
-# standard-library html.parser to catch unclosed/mismatched tags, and a
-# simple brace-balance count for CSS. This is deliberately conservative (not
-# a full HTML5 validator) — its job is only to catch the kind of gross
-# structural error that silently produces a broken/unstyled page, which
-# would otherwise only surface several expensive steps later as a vague
-# "layout looks off" finding from the vision-based ui_reviewer.
-# ---------------------------------------------------------------------------
 def validate_markup_and_css(file_code: dict[str, str]) -> List[str]:
     from html.parser import HTMLParser
 
     findings: List[str] = []
-    void_tags = {
-        "area", "base", "br", "col", "embed", "hr", "img", "input",
-        "link", "meta", "param", "source", "track", "wbr",
-    }
+    void_tags = {"area", "base", "br", "col", "embed", "hr", "img", "input",
+                 "link", "meta", "param", "source", "track", "wbr"}
 
     class _StructureChecker(HTMLParser):
         def __init__(self):
@@ -992,7 +862,7 @@ def validate_markup_and_css(file_code: dict[str, str]) -> List[str]:
                 self.stack.append(tag)
 
         def handle_startendtag(self, tag, attrs):
-            pass  # self-closed tag (e.g. <br/>) — nothing to push
+            pass
 
         def handle_endtag(self, tag):
             if tag in void_tags:
@@ -1004,8 +874,6 @@ def validate_markup_and_css(file_code: dict[str, str]) -> List[str]:
                 self.stack.pop()
                 return
             if tag in self.stack:
-                # Unwind mismatched tags until we find the real match — this is a
-                # best-effort recovery, not a claim about which tag is "correct."
                 self.errors.append(f"mismatched closing tag </{tag}> (top of stack was <{self.stack[-1]}>)")
                 while self.stack and self.stack[-1] != tag:
                     self.stack.pop()
@@ -1019,38 +887,21 @@ def validate_markup_and_css(file_code: dict[str, str]) -> List[str]:
             checker = _StructureChecker()
             try:
                 checker.feed(content)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 findings.append(f"{fname}: HTML failed to parse — {e}")
                 continue
             if checker.errors:
-                findings.append(
-                    f"{fname}: possible malformed HTML structure — " + "; ".join(checker.errors[:3])
-                )
+                findings.append(f"{fname}: possible malformed HTML — " + "; ".join(checker.errors[:3]))
             if checker.stack:
-                unclosed = ", ".join(checker.stack[:5])
-                findings.append(f"{fname}: {len(checker.stack)} tag(s) left unclosed at end of document: {unclosed}")
-
+                findings.append(f"{fname}: {len(checker.stack)} tag(s) left unclosed: {', '.join(checker.stack[:5])}")
         if fname.endswith(".css"):
             opens, closes = content.count("{"), content.count("}")
             if opens != closes:
-                findings.append(
-                    f"{fname}: unbalanced CSS braces ({opens} '{{' vs {closes} '}}') — "
-                    f"this is very likely a syntax error that will break styling for everything "
-                    f"after the imbalance."
-                )
-
+                findings.append(f"{fname}: unbalanced CSS braces ({opens} '{{' vs {closes} '}}').")
     return findings
 
 
 def static_analyzer(state: State) -> State:
-    """Runs the full deterministic static-analysis suite over the just-(re)generated
-    file_code. Placed after both code_generator (via code_reviewer) and
-    patch_generator, so every pass — first generation and every patch — gets
-    re-checked before deploy. Combines: broken asset links / literal undefined
-    text / missing alt text / dead links / missing viewport meta (all from
-    detect_common_bugs), WCAG contrast ratio checks against design_system.colors,
-    Google Font load verification against design_system.typography, CSS custom
-    property reuse checks, and lightweight HTML/CSS syntax validation."""
     file_code = state.get('file_code', {})
     design_system = state.get('design_system')
 
@@ -1062,55 +913,38 @@ def static_analyzer(state: State) -> State:
     findings += validate_markup_and_css(file_code)
 
     if findings:
-        print(f"static_analyzer_found: {len(findings)} issue(s)")
+        logger.info("static_analyzer_found %d issue(s)", len(findings))
         for f in findings:
-            print(f"  - {f}")
+            logger.info("  - %s", f)
     else:
-        print("static_analyzer_clean")
+        logger.info("static_analyzer_clean")
     return {'static_check_findings': findings}
 
 
 # ---------------------------------------------------------------------------
-# Nodes
+# Nodes: reference image
 # ---------------------------------------------------------------------------
-def query_optimizer(state: State) -> State:
-    prompt = PromptTemplate(
-        template="""You are an expert software engineer and project planner.
-        Your ONLY job is to take the Raw User Request below and turn it into a clear, concise, and optimized engineering prompt.
-        Do NOT write an introduction. Do NOT say "Okay, I understand". Output ONLY the clean, optimized prompt text.
-        ---
-        RAW USER REQUEST:
-        {query}
-        ---
-        OPTIMIZED ENGINEERING PROMPT""",
-        input_variables=['query']
-    )
-    chain = prompt | groq_model | StrOutputParser()
-    response = chain.invoke({'query': state['prompt']})
-    print('query_optimized')
-    return {'new_request': response}
-
-
 def get_image_schema(state: State) -> State:
     path = state.get('reference_image_path', '')
     if not path or not os.path.exists(path):
         return {'overall_image_design': None}
-    with open(path, "rb") as f:
-        image_b64 = base64.b64encode(f.read()).decode("utf-8")
-    mime = "image/png" if path.lower().endswith(".png") else "image/jpeg"
-    message = HumanMessage(content=[
-        {"type": "text", "text": "Give me the complete detail of this image — every section, component, text, color, and layout detail, following the schema."},
-        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{image_b64}"}}
-    ])
-    # NOTE: was groq_model — llama-3.3-70b-versatile is text-only and rejects
-    # multimodal `content` payloads with a 400 (see groq.BadRequestError).
-    # `model` (Gemini) is already used for vision elsewhere (ui_reviewer,
-    # screenshot_comparator), so reuse it here instead of adding a second
-    # vision-capable model just for this node.
-    structured_model = model.with_structured_output(PageSpec)
-    result = structured_model.invoke([message])
-    print('schema_fetched')
-    return {'overall_image_design': result}
+    try:
+        with open(path, "rb") as f:
+            image_b64 = base64.b64encode(f.read()).decode("utf-8")
+        ext = os.path.splitext(path)[1].lower()
+        mime = {".png": "image/png", ".webp": "image/webp"}.get(ext, "image/jpeg")
+        message = HumanMessage(content=[
+            {"type": "text", "text": "Give me the complete detail of this image — every section, component, text, color, and layout detail, following the schema."},
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{image_b64}"}}
+        ])
+        structured_model = model.with_structured_output(PageSpec)
+        result = invoke_structured_with_retry(structured_model, [message], 'get_image_schema')
+        logger.info('schema_fetched')
+        return {'overall_image_design': result}
+    except Exception as e:  # noqa: BLE001
+        # A failed reference-image read should degrade the build, not kill it.
+        logger.warning("get_image_schema_failed_continuing_without_image: %r", e)
+        return {'overall_image_design': None}
 
 
 def format_design_schema(state: State) -> State:
@@ -1140,50 +974,12 @@ def format_design_schema(state: State) -> State:
             if comp.notes:
                 lines.append(f"    Notes: {comp.notes}")
         lines.append("")
-    print('front_design_schema_complete')
     return {'image_description': "\n".join(lines)}
 
 
-def call_researchor_or_not(state: State) -> State:
-    prompt = PromptTemplate(
-        template="""You are an expert software engineer and project planner for an AI code generation system.
-Your ONLY job is to analyze the user's request and determine if external research is needed before planning the project.
-You do NOT write any code. You only decide if research is necessary.
----
-USER REQUEST TO EVALUATE:
-{query}
----
-YOUR TASK:
-Determine whether this request requires research about an external, real-world site, product, brand, or reference
-before it can be planned and built accurately.
-Set research_needed = "true" if the request:
-- Explicitly asks to "clone", "replicate", "copy", or build something "like" or "inspired by" a specific named
-  real product, company, or website (e.g. "inspired by Vercel's dashboard", "clone Stripe's homepage").
-- References specific real-world UI/UX patterns, layouts, or branding that would require knowing what that
-  actual site looks like to be built accurately.
-- Mentions a specific real API, library, or service whose current behavior/structure needs to be verified.
-Set research_needed = "false" if the request:
-- Is a generic, self-contained build with no reference to a specific real external product (e.g. "build a
-  calculator", "build a to-do app").
-- Describes its own requirements fully without needing to know how an external site/product works.
-Respond with only "true" or "false".""",
-        input_variables=['query']
-    )
-    chain = prompt | groq_model.with_structured_output(research_need)
-    response = chain.invoke({'query': state['new_request']})
-    return {'research_needed': response.research_needed}
-
-
-def checker(state: State) -> State:
-    is_research_needed = str(state.get('research_needed', '')).strip().lower()
-    if is_research_needed == "true":
-        research_result = research.invoke({
-            'messages': [HumanMessage(content=state['new_request'])]
-        })
-        return {'research_context': research_result.get('research_context', '')}
-    return {'research_context': ''}
-
-
+# ---------------------------------------------------------------------------
+# Nodes: specs
+# ---------------------------------------------------------------------------
 def requirements(state: State) -> State:
     prompt = PromptTemplate(
         template="""You are a requirements analyst AI. Your job is to read a user's product/project query 
@@ -1211,6 +1007,8 @@ complete, well-structured requirement specification as a single JSON object.
    in what was actually said — do not hallucinate unrelated features.
 6. Be specific and actionable. Avoid vague filler like "should be user-friendly" 
    without elaborating what that means concretely.
+7. The deliverable is a static, single-page website (HTML/CSS/JavaScript, no backend). Express
+   features as things that can work entirely in the browser.
 ## Output Format
 Return ONLY a valid JSON object (no markdown fences, no commentary) matching 
 exactly this schema:
@@ -1237,14 +1035,13 @@ exactly this schema:
 - Do not include any text outside the JSON object.""",
         input_variables=['query', 'image_summary', 'research_summary']
     )
-    struct_model = groq_model.with_structured_output(RequirementSpec)
-    chain = prompt | struct_model
-    response = chain.invoke({
+    chain = prompt | spec_model.with_structured_output(RequirementSpec)
+    response = invoke_structured_with_retry(chain, {
         'query': state['new_request'],
         'image_summary': state['image_description'],
-        'research_summary': state['research_context']
-    })
-    print('requirements_generated')
+        'research_summary': state.get('research_context', '')
+    }, 'requirements')
+    logger.info('requirements_generated')
     return {'research': response}
 
 
@@ -1318,12 +1115,11 @@ exactly this schema:
 - Do not simply restate the project_type or project_summary — every field must 
   add strategic/emotional value beyond what the requirement spec already states.""",
         input_variables=['project_name', 'project_type', 'project_summary', 'target_users', 'primary_goal',
-                          'core_features', 'optional_features', 'functional_requirements',
-                          'non_functional_requirements', 'constraints', 'research_summary', 'design_summary']
+                         'core_features', 'optional_features', 'functional_requirements',
+                         'non_functional_requirements', 'constraints', 'research_summary', 'design_summary']
     )
-    struct_model = groq_model.with_structured_output(ProductSpec)
-    chain = prompt | struct_model
-    response = chain.invoke({
+    chain = prompt | spec_model.with_structured_output(ProductSpec)
+    response = invoke_structured_with_retry(chain, {
         'project_name': req.project_name,
         'project_type': req.project_type,
         'project_summary': req.project_summary,
@@ -1336,12 +1132,12 @@ exactly this schema:
         'constraints': req.constraints,
         'research_summary': req.research_summary,
         'design_summary': req.design_summary,
-    })
-    print('product_spec_generated')
+    }, 'product_spec')
+    logger.info('product_spec_generated')
     return {'product_specification': response}
 
 
-def design_system(state: State) -> State:
+def design_system_node(state: State) -> State:
     req = state.get('research')
     product = state.get('product_specification')
     prompt = PromptTemplate(template=DESIGN_SYSTEM_TEMPLATE, input_variables=[
@@ -1349,9 +1145,8 @@ def design_system(state: State) -> State:
         'non_functional_requirements', 'constraints', 'product_category', 'personality',
         'tone', 'emotional_goal', 'design_keywords', 'differentiation', 'branding_summary'
     ])
-    struct_model = groq_model.with_structured_output(DesignSystemSpec)
-    chain = prompt | struct_model
-    response = chain.invoke({
+    chain = prompt | spec_model.with_structured_output(DesignSystemSpec)
+    response = invoke_structured_with_retry(chain, {
         'project_name': req.project_name,
         'project_type': req.project_type,
         'project_summary': req.project_summary,
@@ -1366,8 +1161,8 @@ def design_system(state: State) -> State:
         'design_keywords': product.design_keywords,
         'differentiation': product.differentiation,
         'branding_summary': product.branding_summary,
-    })
-    print('design_system_generated')
+    }, 'design_system')
+    logger.info('design_system_generated')
     return {'design_system': response}
 
 
@@ -1376,9 +1171,7 @@ def format_design_system(state: State) -> State:
     if not ds:
         return {'design_system_summary': "No design system was generated."}
     colors = "\n".join(f"  - {c.name}: {c.value} ({c.usage})" for c in ds.colors)
-    typography = "\n".join(
-        f"  - {t.role}: {t.font}, weight={t.weight}, size={t.size}" for t in ds.typography
-    )
+    typography = "\n".join(f"  - {t.role}: {t.font}, weight={t.weight}, size={t.size}" for t in ds.typography)
     shadows = "\n".join(f"  - {s}" for s in ds.shadows)
     summary = f"""Colors:
 {colors}
@@ -1391,7 +1184,6 @@ Shadows:
 Icon style: {ds.icon_style}
 Animation style: {ds.animation_style}
 Grid system: {ds.grid_system}"""
-    print('formated_design_system')
     return {'design_system_summary': summary}
 
 
@@ -1403,9 +1195,8 @@ def ux_spec_node(state: State) -> State:
         'core_features', 'optional_features', 'functional_requirements', 'non_functional_requirements',
         'product_category', 'personality', 'emotional_goal', 'query'
     ])
-    struct_model = groq_model.with_structured_output(UXSpec)
-    chain = prompt | struct_model
-    response = chain.invoke({
+    chain = prompt | spec_model.with_structured_output(UXSpec)
+    response = invoke_structured_with_retry(chain, {
         'project_name': req.project_name,
         'project_type': req.project_type,
         'project_summary': req.project_summary,
@@ -1419,8 +1210,8 @@ def ux_spec_node(state: State) -> State:
         'personality': product.personality,
         'emotional_goal': product.emotional_goal,
         'query': state['new_request'],
-    })
-    print('ux_generated')
+    }, 'ux_spec')
+    logger.info('ux_generated')
     return {'ux_spec': response}
 
 
@@ -1449,15 +1240,10 @@ Responsive behavior: {ux.responsive_behavior}
 Accessibility requirements: {ux.accessibility_requirements}
 Empty states: {ux.empty_states}
 Error handling UX: {ux.error_handling_ux}"""
-    print('format_ux__spec_generated')
     return {'ux_summary': summary}
 
 
 def component_spec_node(state: State) -> State:
-    """Uses `model` (Gemini) instead of groq_model — matches every other spec
-    node. ComponentSpec is deeply nested (components -> variants -> states), which
-    is exactly where a smaller model's structured-output tool-calling tends to drop
-    or malform fields."""
     ux = state.get('ux_spec')
     ds = state.get('design_system')
     product = state.get('product_specification')
@@ -1469,14 +1255,8 @@ def component_spec_node(state: State) -> State:
         'screens', 'key_elements', 'colors', 'typography', 'spacing_scale', 'border_radius',
         'icon_style', 'personality', 'design_keywords'
     ])
-    # FIX: this was groq_model, contradicting the docstring above (which already
-    # explained why that's wrong for this schema) — components: List[ComponentDef]
-    # where ComponentDef nests List[ComponentVariant] and List[ComponentStateSpec].
-    # Same tool_use_failed failure mode as `planner`'s all_files — see that node's
-    # comment for the full explanation.
-    struct_model = model.with_structured_output(ComponentSpec)
-    chain = prompt | struct_model
-    response = chain.invoke({
+    chain = prompt | model.with_structured_output(ComponentSpec)
+    response = invoke_structured_with_retry(chain, {
         'screens': screens,
         'key_elements': key_elements,
         'colors': colors,
@@ -1486,8 +1266,8 @@ def component_spec_node(state: State) -> State:
         'icon_style': ds.icon_style if ds else "",
         'personality': product.personality if product else "",
         'design_keywords': product.design_keywords if product else [],
-    })
-    print('component_ux__spec_generated')
+    }, 'component_spec')
+    logger.info('component_spec_generated')
     return {'component_spec': response}
 
 
@@ -1507,7 +1287,6 @@ def format_component_spec(state: State) -> State:
 Reuse strategy: {cs.reuse_strategy}
 Components:
 {components}"""
-    print('format_component_spec_generated')
     return {'component_summary': summary}
 
 
@@ -1522,9 +1301,8 @@ def interaction_spec_node(state: State) -> State:
         'components', 'user_flows', 'error_handling_ux', 'empty_states', 'animation_style',
         'personality', 'emotional_goal'
     ])
-    struct_model = groq_model.with_structured_output(InteractionSpec)
-    chain = prompt | struct_model
-    response = chain.invoke({
+    chain = prompt | spec_model.with_structured_output(InteractionSpec)
+    response = invoke_structured_with_retry(chain, {
         'components': components,
         'user_flows': user_flows,
         'error_handling_ux': ux.error_handling_ux if ux else "",
@@ -1532,8 +1310,8 @@ def interaction_spec_node(state: State) -> State:
         'animation_style': ds.animation_style if ds else "",
         'personality': product.personality if product else "",
         'emotional_goal': product.emotional_goal if product else "",
-    })
-    print('interaction_spec_node_done')
+    }, 'interaction_spec')
+    logger.info('interaction_spec_generated')
     return {'interaction_spec': response}
 
 
@@ -1552,11 +1330,10 @@ Loading states: {ins.loading_states}
 Error states: {ins.error_states}
 Transition style: {ins.transition_style}
 Gesture support: {ins.gesture_support}"""
-    print('formated_interaction_spec')
     return {'interaction_summary': summary}
 
 
-def design_direction(state: State) -> State:
+def design_direction_node(state: State) -> State:
     prompt = PromptTemplate(
         template="""You are the design lead at a studio known for giving every client a
 distinct visual identity. This client has rejected templated-feeling proposals before.
@@ -1576,15 +1353,14 @@ design_system (established tokens — stay within this palette/type, do not inve
 """,
         input_variables=['query', 'research_context', 'image_description', 'design_system_summary']
     )
-    struct_model = groq_model.with_structured_output(DesignDirection)
-    chain = prompt | struct_model
-    response = chain.invoke({
+    chain = prompt | spec_model.with_structured_output(DesignDirection)
+    response = invoke_structured_with_retry(chain, {
         'query': state['new_request'],
-        'research_context': state['research_context'],
+        'research_context': state.get('research_context', ''),
         'image_description': state['image_description'],
         'design_system_summary': state.get('design_system_summary', ''),
-    })
-    print('design_direction_generated')
+    }, 'design_direction')
+    logger.info('design_direction_generated')
     return {'design_direction': response}
 
 
@@ -1602,10 +1378,12 @@ Body font: {dd.body_font}
 Layout concept: {dd.layout_concept}
 Copy voice: {dd.copy_voice}
 Avoided clichés: {dd.avoided_cliches}"""
-    print('format_design_direction')
     return {'design_direction_summary': summary}
 
 
+# ---------------------------------------------------------------------------
+# Planner
+# ---------------------------------------------------------------------------
 def planner(state: State) -> State:
     prompt = PromptTemplate(
         template="""You are an expert software architect and project planner for an AI code generation system.
@@ -1628,10 +1406,9 @@ INPUTS YOU WILL RECEIVE:
 6. ux_summary: the screens that must exist, navigation between them, user flows, responsive
    behavior, accessibility requirements, empty states, and error-handling pattern.
 7. component_summary: the reusable component library (name, props, variants, states, composition)
-   that screens must be assembled from — do not invent ad hoc one-off components that duplicate
-   something already defined here.
+   that screens must be assembled from. May be empty — then use sensible conventional components.
 8. interaction_summary: exact micro-interaction behavior, form validation timing, loading/error
-   states, and transition style for the components above.
+   states, and transition style. May be empty — then use sensible conventional behavior.
 ---
 HOW TO USE EACH INPUT:
 - design_schema (when present) is the SOURCE OF TRUTH for exact visual STRUCTURE from a reference
@@ -1643,15 +1420,16 @@ HOW TO USE EACH INPUT:
 - design_direction_summary is the SOURCE OF TRUTH for the creative signature layered on top of the
   tokens (which token combination to foreground, the one memorable signature_element, copy_voice).
   It must stay consistent with design_system_summary's literal values.
-- ux_summary defines the actual file/page inventory: one file (or clearly split set of files) per
-  screen listed, wired together exactly as navigates_to/entry_from describe. Accessibility and
-  empty-state requirements from ux_summary must become explicit responsibilities wherever relevant.
-- component_summary defines what should be built ONCE and reused — if project structure allows
-  (e.g. a components/ directory, or a components.js/css section), plan a dedicated file or clearly
-  scoped section per reusable component so screens reference it instead of re-implementing it.
+- ux_summary defines which screens/views must exist and how they connect. Each screen becomes a
+  <section id="..."> (or a view toggled by app.js) INSIDE index.html, wired together with in-page
+  anchors exactly as navigates_to/entry_from describe. Accessibility and empty-state requirements
+  must become explicit responsibilities wherever relevant.
+- component_summary defines what should be built ONCE and reused — plan clearly scoped CSS classes
+  (and JS helpers where needed) per reusable component so screens reuse them instead of
+  re-implementing them.
 - interaction_summary defines the exact runtime behavior (validation timing, loading/error
-  treatment, transitions) that whichever file handles interactivity (e.g. app.js) must implement —
-  translate each relevant micro_interaction into an explicit responsibility line.
+  treatment, transitions) that the JavaScript file must implement — translate each relevant
+  micro_interaction into an explicit responsibility line.
 - research_report only fills in behavioral/functional details none of the above cover. If it
   conflicts with design_schema/design_system_summary/ux_summary on anything structural or visual,
   those win.
@@ -1665,47 +1443,41 @@ If user_query explicitly contradicts any of the above (e.g. asks for a dark them
 light), follow user_query and note the deviation in that section's responsibilities, but keep
 everything else consistent with what wasn't contradicted.
 ---
+PRODUCT CONSTRAINTS (these override every rule below):
+- This product renders the generated project live in a browser iframe with no build step. Always
+  plan a STATIC WEBSITE using ONLY HTML, CSS and JavaScript (separate files). Never plan Python,
+  Node, package.json, a server, or any build tooling.
+- The live preview bundles ONLY index.html (inlining its local CSS/JS). Any other .html file is never
+  shown, and any link to another .html file is a dead link. Therefore plan exactly ONE HTML file,
+  named index.html, that contains every screen from ux_summary as a <section id="..."> or a view
+  toggled by JavaScript. All navigation links must be in-page anchors (href="#section-id") whose
+  target ids exist in index.html, or JS-driven view switches.
+- Plan one stylesheet (styles.css) and one script (app.js) unless the project clearly needs more.
+  Use flat filenames at the project root (no subfolders).
 RULES:
 1. Never generate code. Only plan.
 2. Be specific about each file's responsibility. Vague descriptions cause bad code.
 3. Every file must have a clear, single responsibility. Do not let logic bleed between files.
 4. Always specify the exact filename with correct extension.
 5. Order files by dependency — files that others import or link to must come first (lower generate_order).
-6. If the user does not specify a language, pick the best one based on these rules:
-   - Static webpage or portfolio → HTML + CSS + JS (separate files)
-   - REST API or backend server → Python (Flask) or Node.js depending on complexity
-   - Data processing or AI script → Python
-   - CLI tool or automation → Python or Bash
-   - System level or performance critical → C++
-7. Never combine responsibilities into one file unless the user explicitly asks for a single
-   file output.
-8. Specify which files link to or import each other explicitly using exact filenames in depends_on.
-9. If a project needs a config file (like package.json), include it in the plan.
-10. Keep packages minimal — only include what is absolutely necessary.
-11. Do not over-engineer simple requests. A calculator script does not need five files.
-12. Do not under-build real requests. A multi-screen product needs one plan entry per screen from
-    ux_summary plus a shared tokens/component layer, unless the user explicitly asked for a single
-    file output.
-13. If design_schema, ux_summary, or component_summary describe structural elements, reflect that
-    structure explicitly in the relevant file's responsibilities — don't flatten it into a vague
-    "build the homepage" instruction.
-14. If the project's stack is Python and a runnable server entry point is needed, name it app.py
-    when practical — a fallback entry-point detector exists downstream, but app.py keeps behavior
-    predictable and avoids relying on that fallback.
-15. Every HTML file's <link>/<script> references MUST exactly match a filename this plan actually
-    produces elsewhere in `files` — never reference a stylesheet/script filename that isn't itself
-    a planned file. This is checked mechanically after generation; a mismatch here is an automatic
-    build defect.
-16. Every file entry MUST include its `language` field explicitly (e.g. "HTML", "CSS",
-    "JavaScript", "Python") — do not omit it, even when it's obvious from the extension.
+   Typical order: styles.css (tokens + components) = 1, app.js = 2, index.html = 3.
+6. Do not over-engineer simple requests, and do not under-build real requests: index.html must contain
+   one section/view per screen in ux_summary, built from the shared component classes.
+7. Specify which files link to or import each other explicitly using exact filenames in depends_on.
+8. Keep packages empty — a static site needs none.
+9. If design_schema, ux_summary, or component_summary describe structural elements, reflect that
+   structure explicitly in the relevant file's responsibilities — don't flatten it into a vague
+   "build the homepage" instruction.
+10. Every HTML file's <link>/<script> references MUST exactly match a filename this plan actually
+    produces elsewhere in `files`. This is checked mechanically after generation.
+11. Every file entry MUST include its `language` field explicitly (e.g. "HTML", "CSS", "JavaScript").
+12. Element IDs/classes that app.js uses must be named in BOTH index.html's and app.js's
+    responsibilities so the generator keeps them in sync.
 ---
 IMPORTANT BEHAVIOURS:
 - The plan you produce is the only instruction the code generator will receive per file. It never
   sees research_report, design_schema, design_system_summary, ux_summary, component_summary, or
   interaction_summary directly — if a detail matters, it must appear in your responsibilities text.
-- Always double check that depends_on relationships are consistent — if app.js depends_on
-  index.html's element IDs, make that clear in the responsibilities of both files so the code
-  generator keeps them in sync.
 - Never let research_report, design_schema, design_system_summary, ux_summary, component_summary,
   or interaction_summary override explicit user instructions in user_query.
 ---
@@ -1722,63 +1494,36 @@ interaction_summary: {interaction_summary}""",
             'design_direction_summary', 'ux_summary', 'component_summary', 'interaction_summary'
         ]
     )
-    # NOTE: was groq_model. all_files is a wide object (6 top-level fields) PLUS
-    # a nested files: List[fileplan] where fileplan itself has a list field
-    # (depends_on). Groq's llama-3.3-70b-versatile tool-calling repeatedly loses
-    # the outer object wrapper on schemas this shape — it emits a bare JSON array
-    # (just the files list) instead of the full all_files object, which fails
-    # Groq's own argument validation with a 400 tool_use_failed error. This is a
-    # model-capability limitation, not a transient fault, so retrying with the
-    # same model doesn't help. Gemini (`model`) already handles equally-nested
-    # schemas elsewhere in this pipeline (e.g. UIReviewResult, PageSpec), so use
-    # it here too instead of groq_model.
-    struct_model = model.with_structured_output(all_files)
-    chain = prompt | struct_model
+    chain = prompt | model.with_structured_output(all_files)
     response = invoke_structured_with_retry(chain, {
         'query': state['new_request'],
-        'research_context': state['research_context'],
+        'research_context': state.get('research_context', ''),
         'image_description': state['image_description'],
         'design_system_summary': state.get('design_system_summary', ''),
         'design_direction_summary': state.get('design_direction_summary', ''),
         'ux_summary': state.get('ux_summary', ''),
         'component_summary': state.get('component_summary', ''),
         'interaction_summary': state.get('interaction_summary', ''),
-    }, node_name='planner', max_attempts=3)
+    }, 'planner', max_attempts=3)
 
     valid_files = [f for f in response.files if f.filename and f.filename.strip()]
     if len(valid_files) != len(response.files):
-        print(
-            f"planner_dropped_invalid_files: "
-            f"{len(response.files) - len(valid_files)} entries had an empty/blank filename"
-        )
-
+        logger.warning("planner_dropped_invalid_files: %d", len(response.files) - len(valid_files))
     for f in valid_files:
         if not f.language or not f.language.strip():
-            inferred = infer_language(f.filename, fallback=response.language)
-            print(f"planner_backfilled_language: {f.filename} -> {inferred}")
-            f.language = inferred
-
+            f.language = infer_language(f.filename, fallback=response.language)
     response.files = valid_files
-    print('planner_done')
+    logger.info('planner_done files=%d', len(valid_files))
     return {'fileplans': response}
 
 
 # ---------------------------------------------------------------------------
-# NEW: compact "style manifest" — a short, quick-reference cheat sheet built
-# once per run from design_system + design_direction, instead of relying
-# purely on the two large formatted summary blocks being re-included verbatim
-# in every single per-file code_generator/code_reviewer call. The full
-# summaries are still included below it (needed for exact hex/spacing
-# fidelity), but this short block goes first so the coding_model's attention
-# lands on the handful of details that matter most (primary/accent colors,
-# type pairing, spacing base, radius, and — critically — the signature
-# element) before it has to wade through the longer reference blocks.
+# Code generation
 # ---------------------------------------------------------------------------
-def build_style_manifest(design_system: "DesignSystemSpec | None", design_direction: "DesignDirection | None") -> str:
+def build_style_manifest(design_system: DesignSystemSpec | None, design_direction: DesignDirection | None) -> str:
     lines: List[str] = []
     if design_system:
-        primary_colors = design_system.colors[:4]
-        color_bits = ", ".join(f"{c.name}={c.value}" for c in primary_colors)
+        color_bits = ", ".join(f"{c.name}={c.value}" for c in design_system.colors[:4])
         type_bits = ", ".join(f"{t.role}={t.font}/{t.weight}/{t.size}" for t in design_system.typography[:3])
         lines.append(f"Key colors: {color_bits}")
         lines.append(f"Key type: {type_bits}")
@@ -1808,29 +1553,14 @@ E. If this file renders visible text and copy_voice is specified, match it exact
    filler like "Welcome to our platform."
 F. Your response must be ONLY raw code — no markdown fences, no language name, no commentary. The
    first character must be actual code.
+G. This is a SINGLE-PAGE static site shown in a sandboxed iframe: navigation between screens uses
+   in-page anchors (href="#section-id", and every target id must exist in index.html) or
+   JavaScript view switching. Never link to another .html file.
 ---
 style_manifest (quick-reference cheat sheet — see full blocks below for exact values): {style_manifest}
 ---
 This is the already generated code of files this one depends on — if empty, do not consider it: {code}
 Analyse the blueprint: {blueprint}
----
-PREVIOUS ATTEMPT FAILED (if empty, this is a first attempt — ignore this section entirely):
-{previous_error}
-If the section above is non-empty, this project was already generated once and failed to run in the
-execution sandbox. Treat this as a BUG FIX pass, not a fresh generation:
-1. Read the error carefully — it tells you the actual failure (stack trace, missing module, syntax
-   error, non-2xx server response, timeout, etc.).
-2. If the error clearly implicates THIS file (its filename appears in the traceback, or its
-   responsibilities obviously match the failure — e.g. a missing import this file should provide,
-   a route this file should define, a syntax error class matching this file's language), you MUST
-   fix that specific problem. Do not just regenerate similar code and hope — address the exact
-   failure mode described.
-3. If the error does NOT implicate this file, generate it normally per the blueprint, but avoid
-   reintroducing anything that could plausibly cause the same class of failure (e.g. if the error
-   was a missing dependency, double check this file's imports/requires are all satisfied by
-   depends_on or a real package; if it was an undefined name/route/element, make sure this file
-   doesn't reference anything not defined here or in a dependency).
-4. Do not silently drop functionality to avoid the error — fix the actual cause.
 ---
 REFERENCE RULES (detailed — consult as needed; CORE RULES above take precedence in any conflict):
 1. Generate code only for the file you are asked to generate. Do not generate or repeat
@@ -1845,110 +1575,56 @@ REFERENCE RULES (detailed — consult as needed; CORE RULES above take precedenc
    well-named structures (clear function names, element IDs, exports) so future files can
    correctly reference this one.
 5. Include all necessary imports, links, or requires at the top of the file.
-6. Add concise inline comments only where logic is non-obvious. Do not over-comment simple
-   code.
+6. Add concise inline comments only where logic is non-obvious.
 7. Handle basic edge cases and errors where appropriate for this file's responsibility.
-8. Do not include markdown code fences or explanations in the code field — only raw,
-   executable code.
-9. Follow standard conventions and best practices for the language/file type being
-   generated.
-10. The code must be complete and functional on its own merit, assuming its dependencies
-    exist as described.
+8. Follow standard conventions and best practices for the language/file type being generated.
+9. The code must be complete and functional on its own merit, assuming its dependencies
+   exist as described.
 ---
 FIELD-CONSISTENCY RULE (data-binding bugs are the single most common defect here):
-10a. Before reading/writing any object property (e.g. transaction.category, item.desc),
-     verify that exact property name is actually produced somewhere in the dependency code
-     provided above. If you cannot find where a field is defined, define it consistently
-     yourself in this file rather than guessing a name and hoping it matches — a mismatched
-     field name renders as literal "undefined"/"null"/"NaN" text in the browser, which is
-     treated as a critical, ship-blocking defect downstream.
-10b. Never let a template literal or DOM write produce the literal text "undefined", "null",
-     or "NaN" — guard any value that might be missing (e.g. `value ?? ''` / a conditional)
-     rather than interpolating it raw.
----
-ASSET-LINKING RULE:
-10c. If this file is an HTML file, every <link href="..."> and <script src="..."> you write
-     MUST exactly match a filename listed in the blueprint's file list above (check the
-     "File:" lines). Never reference a stylesheet/script filename that the blueprint does not
-     also list as a file being generated — a broken reference here means the page silently
-     loses all styling/behavior.
+Before reading/writing any object property (e.g. transaction.category, item.desc), verify that
+exact property name is actually produced somewhere in the dependency code provided above. If you
+cannot find where a field is defined, define it consistently yourself in this file rather than
+guessing a name — a mismatched field name renders as literal "undefined" in the browser.
 ---
 ACCESSIBILITY RULE:
-10d. Every <img> tag must have a meaningful alt attribute. Every <a> tag must have a real
-     destination — never leave href="" or href="#" for a link that's meant to go somewhere;
-     use a real anchor id, route, or, for genuine no-op placeholders, a clearly commented
-     JS-driven handler instead of a bare "#". Include a <meta name="viewport"
-     content="width=device-width, initial-scale=1"> in the <head> of any HTML file that has one.
+Every <img> tag must have a meaningful alt attribute. Every <a> must have a real destination —
+never href="" or href="#". Include <meta name="viewport" content="width=device-width, initial-scale=1">
+in the <head> of any HTML file.
 ---
 USING research_context (when provided and non-empty):
-11. Use research_context only to inform CONTENT and STRUCTURE fidelity for this specific
-    file — actual section names, copy, layout structure, component ordering — when the
-    blueprint's responsibilities for this file relate to replicating a referenced site.
-12. The blueprint and dependency code remain the source of truth for filenames,
-    function names, IDs, and how files link together. research_context never overrides
-    those — it only fills in *what the content/structure should look like*, not *how files
-    are wired together*.
-13. Only use details explicitly present in research_context. If it is empty or doesn't cover
-    something this file needs, build that part using standard, sensible conventions instead
-    of guessing at the real site's specifics.
-14. If research_context is empty, ignore it completely and generate the file purely from
-    purpose/responsibilities as normal.
+Use it only to inform CONTENT and STRUCTURE fidelity (section names, copy, ordering). The blueprint
+and dependency code remain the source of truth for filenames, IDs and wiring. If empty, ignore it.
 ---
 USING design_schema (when provided and non-empty):
-15. design_schema is an exact extraction from a reference image — treat its bounding boxes,
-    colors, text content, and typography as ground truth for THIS file's visual STRUCTURE
-    (positions, sizes, exact text, per-component colors), not as loose inspiration.
-16. Reproduce text_content fields EXACTLY character-for-character wherever this file renders
-    visible text. Do not paraphrase, shorten, or "improve" the wording.
-17. Convert bounding boxes (given as % of image width/height) into responsive layout code —
-    percentage widths, flex/grid proportions — never hardcoded pixel positions.
-18. Map relative typography sizes to concrete values using this fixed scale: largest=2.5rem,
-    large=1.75rem, medium=1.25rem, small=1rem, smallest=0.875rem. Do not invent a different scale.
-19. For any component where image_description is filled in, render a placeholder that matches
-    the described content and approximate aspect ratio — never fabricate a real image URL.
-20. Only use details explicitly present in design_schema. If it doesn't cover something this
-    file needs, fall back to design_system/design_direction, then to standard convention.
-21. If design_schema is empty, ignore it completely.
+- Treat its bounding boxes, colors, text content, and typography as ground truth for THIS file's
+  visual STRUCTURE.
+- Reproduce text_content fields EXACTLY, character-for-character.
+- Convert bounding boxes (% of image) into responsive layout code — percentage widths, flex/grid
+  proportions — never hardcoded pixel positions.
+- Map relative typography sizes using this fixed scale: largest=2.5rem, large=1.75rem,
+  medium=1.25rem, small=1rem, smallest=0.875rem.
+- For any component with image_description, render a placeholder that matches the described
+  content and aspect ratio — never fabricate a real image URL.
+- If design_schema is empty or says no reference image was provided, ignore it.
 ---
 USING design_system (when provided and non-empty):
-22. design_system is the SOURCE OF TRUTH for exact token VALUES — colors, font names/weights/sizes,
-    spacing scale, border radius, shadows, icon style, animation timing, grid system. Every raw
-    value this file uses must match a token from design_system, never an invented value.
-23. If this file defines shared visual tokens (e.g. a CSS file with :root custom properties, a
-    Tailwind config, a theme constants file), define design_system's tokens there ONCE, named
-    clearly (e.g. --color-accent, --font-display, --space-4), so every other file references those
-    names instead of repeating raw values.
-24. If this file is NOT the shared-tokens file but still renders visuals, reference the shared
-    token names/variables defined by its dependency rather than hardcoding raw values again — check
-    the dependency code provided above for what those names actually are.
-25. If design_system is empty, fall back to design_direction, then design_schema, then standard
-    convention.
-26. If design_system specifies a Google Font (a font name that isn't a system-safe stack), you
-    MUST actually load it — add the appropriate <link href="https://fonts.googleapis.com/..."> in
-    the HTML <head>, or an @import at the top of the relevant CSS file. Naming a font without
-    loading it is a defect that gets caught and sent back for patching.
+- design_system is the SOURCE OF TRUTH for token VALUES. Every raw value must match a token.
+- If this file defines shared tokens (a CSS file), define them in :root ONCE with clear names
+  (e.g. --color-accent, --font-display, --space-4).
+- If this file is NOT the shared-tokens file, reference the token variables defined by its
+  dependency rather than hardcoding raw values.
+- If design_system specifies a Google Font, you MUST load it — add the <link
+  href="https://fonts.googleapis.com/..."> in the HTML <head>, or an @import at the top of the CSS.
 ---
 USING design_direction (when provided and non-empty):
-27. design_direction is the creative signature layered on top of design_system's tokens — which
-    combination to foreground and the one memorable signature_element. If this file's
-    responsibilities call out the signature_element, implement it as the single most deliberate,
-    polished piece of this file — spend extra care here specifically (spacing, motion, detail).
-28. Wherever this file writes its own visible text (headings, labels, button text, empty states,
-    error messages), match copy_voice exactly — specific and active, never generic marketing filler
-    like "Welcome to our platform" or "Get started today."
-29. design_schema governs exact structural extraction from a reference image; design_direction
-    governs creative signature. If design_schema's extracted colors/fonts conflict with
-    design_system/design_direction, design_schema wins for that specific component, but stay within
-    the established identity for anything design_schema doesn't explicitly specify.
-30. If design_direction is empty, ignore it and fall back to design_system/design_schema, then to
-    standard, sensible, internally-consistent convention.
+- Implement the signature_element as the single most deliberate, polished piece of this file when
+  the responsibilities call it out.
+- Match copy_voice for all visible text.
 ---
 CRITICAL OUTPUT FORMAT REQUIREMENT:
-31. Your response must contain ONLY raw code.
-    Do NOT wrap the code in markdown code fences (no ``` at the start or end).
-    Do NOT write the language name as the first line.
-    Do NOT include any explanation before or after the code.
-    The very first character of your response must be actual code.
+Your response must contain ONLY raw code. No markdown fences, no language name line, no explanation.
+The very first character of your response must be actual code.
 ---
 filename: {file}
 purpose: {description}
@@ -1962,24 +1638,6 @@ design_direction (if applicable): {design_direction}"""
 
 
 def code_generator(state: State) -> State:
-    """- sorts files by generate_order so dependencies are built first
-    - only feeds each file the code of its actual depends_on list (not everything)
-    - reads pre-computed summaries directly from state (design_direction_summary,
-      design_system_summary) instead of calling the format_* nodes as helper
-      functions — those are graph nodes with signature (state: State) -> State now,
-      not (SomeSpec) -> str helpers.
-    - pulls the previous execution_result's stderr (if this is a retry pass
-      after a failed sandbox run) and feeds it into the prompt so the model is
-      patching a known bug instead of blindly regenerating from scratch.
-    - builds a compact style_manifest ONCE per run (not per file) so every
-      per-file call gets a short priority cheat-sheet ahead of the full
-      reference blocks.
-    KNOWN LIMITATION (left as-is, flagging for visibility): on a sandbox failure
-    this still regenerates every file, not just the one implicated by stderr.
-    Splitting that out safely needs error->filename attribution logic first;
-    doing it naively risks silently leaving a broken file in place. Fine as a
-    v2 improvement, not touched here to avoid destabilizing the retry path.
-    """
     plan = state['fileplans']
     ordered_files = sorted(plan.files, key=lambda f: f.generate_order)
     project_blueprint_ctx = "\n".join([
@@ -1991,27 +1649,28 @@ def code_generator(state: State) -> State:
     design_direction_ctx = state.get('design_direction_summary', "No design direction was generated.")
     design_system_ctx = state.get('design_system_summary', "No design system was generated.")
     style_manifest = build_style_manifest(state.get('design_system'), state.get('design_direction'))
-    execution_result = state.get('execution_result')
-    previous_error_ctx = ""
-    if execution_result and execution_result.status == "failed" and execution_result.stderr:
-        previous_error_ctx = (
-            f"stack_detected: {execution_result.stack_detected}\n"
-            f"stderr:\n{execution_result.stderr}"
-        )
+
     code_for_each_file: dict[str, str] = {}
     prompt = PromptTemplate(
         template=CODE_GEN_TEMPLATE,
         input_variables=[
             'blueprint', 'file', 'description', 'responsibilities',
             'depends_on', 'package', 'research_context', 'image_description',
-            'design_system', 'design_direction', 'code', 'previous_error', 'style_manifest'
+            'design_system', 'design_direction', 'code', 'style_manifest'
         ]
     )
     chain = prompt | coding_model | StrOutputParser()
-    for f in ordered_files:
+    total = len(ordered_files)
+    progress = state.get('_progress')
+    for idx, f in enumerate(ordered_files, start=1):
         if not f.filename or not f.filename.strip():
-            print(f"code_generator_skipping_invalid_entry: empty filename (purpose={f.purpose!r})")
             continue
+        if progress:
+            try:
+                progress('generating', f'Writing {f.filename} ({idx}/{total})')
+            except Exception:  # noqa: BLE001
+                pass
+        started = time.time()
         dep_context = "\n\n".join([
             f"--- {dep} ---\n{code_for_each_file[dep]}"
             for dep in f.depends_on
@@ -2024,32 +1683,21 @@ def code_generator(state: State) -> State:
             'responsibilities': "\n".join(f"- {r}" for r in f.responsibilities),
             'depends_on': ", ".join(f.depends_on) if f.depends_on else "none",
             'package': f.package,
-            'research_context': state['research_context'],
+            'research_context': state.get('research_context', ''),
             'image_description': state['image_description'],
             'design_system': design_system_ctx,
             'design_direction': design_direction_ctx,
             'code': dep_context,
-            'previous_error': previous_error_ctx,
             'style_manifest': style_manifest,
         })
         code_for_each_file[f.filename] = strip_think_tags(response)
-        print(f'code_generator_done: {f.filename}')
+        logger.info('codegen_file_done file=%s bytes=%d seconds=%.1f',
+                    f.filename, len(code_for_each_file[f.filename].encode('utf-8')), time.time() - started)
     return {'file_code': code_for_each_file}
 
 
-# ---------------------------------------------------------------------------
-# NEW: code_reviewer — a second pass over every freshly-generated file, run
-# once immediately after code_generator and before static_analyzer/execution.
-# This is item #1 from the quality review: a dedicated self-check step that
-# re-reads each file against its own blueprint responsibilities and design
-# tokens, and fixes obvious mismatches BEFORE anything reaches the sandbox —
-# catching a meaningful fraction of defects a single generation pass misses,
-# without waiting for a full execute -> screenshot -> vision-review cycle to
-# find them. If the review call fails for any reason (rate limit, empty
-# response), the original file is kept unchanged rather than losing content.
-# ---------------------------------------------------------------------------
 CODE_REVIEW_TEMPLATE = """You are a meticulous senior code reviewer doing a single self-check pass on
-ONE already-generated file, before it ships to the execution sandbox. Fix real, concrete defects.
+ONE already-generated file, before it ships. Fix real, concrete defects.
 Do NOT rewrite the file for style preference alone, and do NOT change anything that is already
 correct — this is a targeted fix pass, not a rewrite.
 ---
@@ -2068,7 +1716,8 @@ CHECK FOR AND FIX, ONLY IF ACTUALLY PRESENT:
 2. Raw color/spacing/font values that don't match a design_system token where a token clearly
    should have been used instead.
 3. Any literal "undefined", "null", or "NaN" that could render on screen — guard the value.
-4. Missing alt text on <img> tags; empty href="" or href="#" placeholder links.
+4. Missing alt text on <img> tags; empty href="" or href="#" placeholder links; links to other
+   .html files (this is a single-page site — use in-page anchors whose target ids exist).
 5. Obvious syntax errors — unclosed HTML tags, unbalanced CSS braces.
 6. A Google Font named in design_system/design_direction that this file should be loading (via
    <link> or @import) but isn't.
@@ -2082,7 +1731,6 @@ def code_reviewer(state: State) -> State:
     plan = state.get('fileplans')
     file_code = dict(state.get('file_code', {}))
     if not plan or not file_code:
-        print('code_reviewer_skipped_no_files')
         return {'file_code': file_code}
 
     plan_by_filename = {f.filename: f for f in plan.files}
@@ -2097,7 +1745,17 @@ def code_reviewer(state: State) -> State:
     chain = prompt | coding_model | StrOutputParser()
 
     reviewed: dict[str, str] = {}
-    for filename, content in file_code.items():
+    total = len(file_code)
+    progress = state.get('_progress')
+    for idx, (filename, content) in enumerate(file_code.items(), start=1):
+        if not filename.lower().endswith((".html", ".htm")):
+            reviewed[filename] = content
+            continue
+        if progress:
+            try:
+                progress('analyzing', f'Reviewing {filename} ({idx}/{total})')
+            except Exception:  # noqa: BLE001
+                pass
         plan_entry = plan_by_filename.get(filename)
         responsibilities = (
             "\n".join(f"- {r}" for r in plan_entry.responsibilities)
@@ -2113,893 +1771,304 @@ def code_reviewer(state: State) -> State:
                 'design_direction': design_direction_ctx,
             })
             cleaned = strip_think_tags(response)
-            if cleaned.strip():
-                reviewed[filename] = cleaned
-                print(f'code_reviewer_reviewed: {filename}')
-            else:
-                # Empty response from the review pass — keep the original rather
-                # than losing the file's content.
-                print(f'code_reviewer_empty_response_keeping_original: {filename}')
+            # Safety: a review pass should fix details, not shrink the file. If the output is
+            # much shorter than the original or lost its closing tag, it was truncated — keep the original.
+            truncated = (
+                not cleaned.strip()
+                or len(cleaned) < 0.6 * len(content)
+                or ("</html>" in content.lower() and "</html>" not in cleaned.lower())
+            )
+            if truncated:
+                logger.warning('code_review_output_suspect_keep_original file=%s', filename)
                 reviewed[filename] = content
-        except Exception as e:
-            print(f'code_reviewer_failed_keeping_original: {filename} ({e!r})')
+            else:
+                reviewed[filename] = cleaned
+        except Exception as e:  # noqa: BLE001
+            logger.warning('code_review_failed_keep_original file=%s error=%r', filename, e)
             reviewed[filename] = content
 
     return {'file_code': reviewed}
 
 
 # ---------------------------------------------------------------------------
-# Execution layer — detect stack, run in an e2b sandbox, wait until ready
+# Deterministic autofix
 # ---------------------------------------------------------------------------
-def detect_stack(file_code: dict[str, str]) -> str:
-    """Detect stack from what was ACTUALLY generated (file_code), not from what the
-    planner intended (fileplans). A planner entry for package.json means nothing if
-    code_generator never actually produced that file."""
-    filenames = set(file_code.keys())
-    if "package.json" in filenames:
-        return "node"
-    if "requirements.txt" in filenames:
-        return "python"
-    if any(f.endswith(".py") for f in filenames):
-        return "python"  # python files with no requirements.txt — may have zero deps
-    return "static"
+_AUTOFIX_VIEWPORT_RE = re.compile(r"<meta[^>]+name=[\"']viewport[\"']", re.IGNORECASE)
+_AUTOFIX_IMG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 
 
-def detect_python_entrypoint(file_code: dict[str, str]) -> str:
-    """Was hardcoded to always run `python3 app.py`. Now prefers app.py if it
-    was actually generated, otherwise falls back to the first .py file that exists
-    (sorted, deterministic) so a python project doesn't fail purely because the
-    planner/coding model named the entry file something else (main.py, server.py)."""
-    py_files = sorted(f for f in file_code.keys() if f.endswith(".py"))
-    if "app.py" in py_files:
-        return "app.py"
-    return py_files[0] if py_files else "app.py"
+def _rel_ref(target: str, html_name: str) -> str:
+    start = os.path.dirname(html_name) or "."
+    return os.path.relpath(target, start).replace("\\", "/")
 
 
-def run_commands_for(stack: str, file_code: dict[str, str]) -> str:
-    if stack == "static":
-        return "cd /home/user/project && python3 -m http.server 3000"
-    if stack == "python":
-        entry = detect_python_entrypoint(file_code)
-        return f"cd /home/user/project && python3 {entry}"
-    if stack == "node":
-        return "cd /home/user/project && npm run dev -- --host 0.0.0.0 --port 3000"
-    return "cd /home/user/project && python3 -m http.server 3000"
+def _autofix_files(file_code: dict[str, str], design_system, design_direction) -> dict[str, str]:
+    """Ensure viewport meta, project stylesheet/script links, Google Fonts, and img alt attributes."""
+    files = dict(file_code or {})
+    if not files:
+        return files
 
-
-INSTALL_COMMANDS = {
-    "static": None,
-    "python": "cd /home/user/project && pip install -r requirements.txt",
-    "node": "cd /home/user/project && npm install",
-}
-
-def wait_for_ready(sandbox, timeout=30):
-    start = time.time()
-
-    while time.time() - start < timeout:
-
-        try:
-            result = sandbox.commands.run(
-                "curl -I http://127.0.0.1:3000"
-            )
-
-            if result.exit_code == 0:
-                return True
-
-        except Exception:
-            # Server isn't ready yet.
-            pass
-
-        time.sleep(1)
-
-    return False
-
-
-def _fail(stack: str, sandbox_id: str | None, stderr: str) -> dict:
-   
-    print(f"execute_project_failed [{stack}]: {stderr}")
-    return {'execution_result': ExecutionResult(
-        status="failed", url=None, sandbox_id=sandbox_id,
-        stack_detected=stack, stderr=stderr,
-    )}
-
-
-def execute_project(state: State) -> State:
-    file_code = state['file_code']
-    stack = detect_stack(file_code)
-
-    try:
-        sandbox = Sandbox.create(timeout=1200)  # 20 min — survives the review/patch loop later
-    except Exception as e:
-        print(f"execute_project_sandbox_create_failed [{stack}]: {e!r}")
-        return _fail(stack, None, f"Sandbox.create() failed: {e}")
-
-    try:
-        for filename, content in file_code.items():
-            if not filename or not filename.strip():
-                print("execute_project_skipping_invalid_file: empty filename")
-                continue
-            sandbox.files.write(f"/home/user/project/{filename}", content)
-
-        if stack == "static" and "index.html" not in file_code:
-            return _fail(stack, sandbox.sandbox_id,
-                         "No index.html among generated files — static site has no entry point.")
-        if stack == "node" and "package.json" not in file_code:
-            return _fail(stack, sandbox.sandbox_id,
-                         "Node stack detected but package.json was not generated.")
-
-        install_cmd = INSTALL_COMMANDS[stack]
-        if stack == "python" and "requirements.txt" not in file_code:
-            install_cmd = None
-        if install_cmd:
-            result = sandbox.commands.run(install_cmd, timeout=180)
-            if result.exit_code != 0:
-                return _fail(stack, sandbox.sandbox_id,
-                             f"install failed (exit {result.exit_code}): {result.stderr}")
-
-        run_cmd = run_commands_for(stack, file_code)
-        print(f"execute_project_starting_server: {run_cmd}")
-        sandbox.commands.run(run_cmd, background=True)
-        if not wait_for_ready(sandbox):
-            boot_log = ""
-            try:
-                boot_log = sandbox.commands.run(
-                    "curl -s -o /dev/null -w 'last_http_code=%{http_code}\\n' http://localhost:3000; "
-                    "ps aux | grep -E 'http.server|node|python3' | grep -v grep",
-                    timeout=10,
-                ).stdout
-            except Exception:
-                pass
-            return _fail(stack, sandbox.sandbox_id,
-                         f"Server did not become ready in time. run_cmd={run_cmd!r} "
-                         f"diagnostic={boot_log!r}")
-        print('execution_project_done')
-        return {'execution_result': ExecutionResult(
-            status="success", url=f"https://{sandbox.get_host(3000)}",
-            sandbox_id=sandbox.sandbox_id, stack_detected=stack, stderr=None,
-        )}
-    except Exception as e:
-        print(f"execute_project_exception [{stack}]: {e!r}")
-        return _fail(stack, sandbox.sandbox_id, str(e))
-
-
-def cleanup_failed_sandbox(state: State) -> State:
-    """Kills the sandbox from a failed execution attempt and bumps the retry counter
-    before looping back to code_generator for a fresh attempt."""
-    result = state.get('execution_result')
-    retries = state.get('retry_count', 0)
-    if result and result.sandbox_id:
-        try:
-            sandbox = Sandbox.connect(result.sandbox_id)
-            sandbox.kill()
-        except Exception:
-            pass  # sandbox may already be gone — nothing to clean up
-    print(f'killed failed sandbox, retry #{retries + 1}')
-    return {'retry_count': retries + 1}
-
-
-def route_after_execution(state: State) -> str:
-    """Conditional edge: success moves on, failure retries up to 2 times, then gives up."""
-    if state['execution_result'].status == "success":
-        return "success"
-    if state.get('retry_count', 0) >= 2:
-        print(f"execute_project_gave_up_after_retries: {state['execution_result'].stderr}")
-        return "give_up"
-    return "retry"
-
-
-# ---------------------------------------------------------------------------
-# Screenshot capture
-#
-# NOTE (FIX): this used to run Playwright/Chromium IN-PROCESS, inside the
-# same Python process as the rest of this LangGraph pipeline (and, in the
-# deployed app, the same process as Uvicorn/FastAPI). Launching headless
-# Chromium and rendering full-page screenshots is memory-hungry; on a
-# memory-constrained container that spiked RSS past the container's memory
-# limit, and the OS OOM-killer killed the ENTIRE process — not just this
-# function, not a catchable Python exception. That's why the deployment
-# logs showed Uvicorn cold-starting again mid-pipeline with no traceback
-# anywhere: the process was killed from outside, not from within.
-#
-# Fix: capture now shells out to `screenshot_worker.py`, a standalone script
-# that does all the Playwright/Chromium work in its own OS process. If that
-# child process gets OOM-killed, `subprocess.run` just sees a non-zero/
-# negative return code — the parent process (this one) is untouched, and
-# the existing screenshot_error / retry plumbing below (bump_screenshot_retry,
-# route_after_capture_screenshots) handles it exactly like any other capture
-# failure, no changes needed there.
-# ---------------------------------------------------------------------------
-_SCREENSHOT_WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screenshot_worker.py")
-_SCREENSHOT_SUBPROCESS_TIMEOUT = 90  # seconds — generous enough for 3 sequential browser launches + captures
-
-MAX_SCREENSHOT_RETRIES = 2
-
-
-def capture_screenshots(state: State) -> State:
-
-    result = state.get("execution_result")
-
-    if (
-        result is None
-        or result.status != "success"
-        or not result.url
-    ):
-        print("skipping_screenshots_no_live_url")
-        return {
-            "screenshot_spec": None,
-            "screenshot_error": None,
-        }
-
-    url = result.url
-    run_id = uuid.uuid4().hex[:8]
-    out_dir = tempfile.gettempdir()
-
-    desktop_path = os.path.join(out_dir, f"desktop_{run_id}.png")
-    tablet_path = os.path.join(out_dir, f"tablet_{run_id}.png")
-    mobile_path = os.path.join(out_dir, f"mobile_{run_id}.png")
-
-    try:
-        proc = subprocess.run(
-            [sys.executable, _SCREENSHOT_WORKER_PATH, url, desktop_path, tablet_path, mobile_path],
-            capture_output=True,
-            text=True,
-            timeout=_SCREENSHOT_SUBPROCESS_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired:
-        err = f"screenshot subprocess timed out after {_SCREENSHOT_SUBPROCESS_TIMEOUT}s"
-        print(f"screenshot_capture_failed: {err}")
-        return {"screenshot_spec": None, "screenshot_error": err}
-    except Exception as e:
-        err = f"failed to launch screenshot subprocess: {e!r}"
-        print(f"screenshot_capture_failed: {err}")
-        return {"screenshot_spec": None, "screenshot_error": err}
-
-    # Worker's own stderr (diagnostics + per-attempt retry logs + traceback on
-    # failure) is surfaced here so it still shows up in this process's logs,
-    # same as before when it printed in-process.
-    if proc.stderr:
-        print(f"screenshot_worker_stderr:\n{proc.stderr}")
-
-    if proc.returncode != 0:
-        # A negative returncode means the child was killed by a signal (e.g.
-        # -9 / SIGKILL from an OOM-kill on the CHILD, which is exactly the
-        # failure mode this fix isolates away from the parent process).
-        if proc.returncode < 0:
-            err = f"screenshot worker was killed by signal {-proc.returncode} (likely OOM-killed)"
-        else:
-            # Try to pull the structured error out of stdout if the worker
-            # produced one; otherwise fall back to a generic message.
-            err = None
-            try:
-                parsed = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else None
-                if parsed and parsed.get("status") == "error":
-                    err = parsed.get("error")
-            except Exception:
-                pass
-            if not err:
-                err = f"screenshot worker exited with code {proc.returncode}"
-        print(f"screenshot_capture_failed: {err}")
-        return {"screenshot_spec": None, "screenshot_error": err}
-
-    print("screenshots_captured")
-    return {
-        "screenshot_spec": ScreenshotSpec(
-            desktop=desktop_path,
-            tablet=tablet_path,
-            mobile=mobile_path,
-        ),
-        "screenshot_error": None,
-    }
-
-
-def bump_screenshot_retry(state: State) -> State:
-    """Increments the dedicated screenshot retry counter and loops back into
-    capture_screenshots. This node exists so a transient/flaky browser launch
-    (or a just-fixed environment issue that still occasionally hiccups) gets
-    a genuine second and third chance instead of failing the whole review
-    step on the first attempt."""
-    retries = state.get('screenshot_retry_count', 0)
-    print(f'screenshot_capture_retry #{retries + 1} (last error: {state.get("screenshot_error")!r})')
-    return {'screenshot_retry_count': retries + 1}
-
-
-def route_after_capture_screenshots(state: State) -> str:
-    """This is the retry path for screenshot capture. If capture_screenshots
-    succeeded (screenshot_spec is set), behave exactly as before — first pass
-    goes to review, a pass after a patch goes to compare, and a post-revert
-    confirmation shot goes straight to END.
-
-    If it FAILED (screenshot_spec is None) and there's a live URL to retry
-    against, retry up to MAX_SCREENSHOT_RETRIES times before giving up. Only
-    after retries are exhausted does it fall through to ui_reviewer — and at
-    that point ui_reviewer/route_after_ui_review below make the failure loud
-    and explicit in the logs instead of silently completing as if the review
-    passed.
-    """
-    if state.get('screenshot_spec') is not None:
-        if state.get('reverted_due_to_regression'):
-            return "end"
-        if state.get('previous_screenshot_spec'):
-            return "compare"
-        return "review"
-
-    result = state.get('execution_result')
-    has_live_url = bool(result and result.status == "success" and result.url)
-    retries = state.get('screenshot_retry_count', 0)
-
-    if has_live_url and retries < MAX_SCREENSHOT_RETRIES:
-        return "retry_screenshot"
-
-    print(
-        f"screenshot_capture_gave_up_after_retries "
-        f"(retries={retries}, last_error={state.get('screenshot_error')!r})"
-    )
-    if state.get('reverted_due_to_regression'):
-        return "end"
-    if state.get('previous_screenshot_spec'):
-        return "compare"
-    return "review"
-    
-def _encode_image(path: str) -> str | None:
-    if not path or not os.path.exists(path):
-        return None
-    with open(path, "rb") as f:
-        return base64.b64encode(f.read()).decode("utf-8")
-
-
-UI_REVIEW_INSTRUCTIONS = """You are a meticulous senior UI/UX reviewer auditing a freshly generated,
-live website. You are shown its desktop, tablet, and mobile screenshots plus the specs it was
-supposed to be built against. Your job is to find every real, concrete gap between the spec and
-what was actually shipped — not to nitpick subjective taste.
----
-design_system (token ground truth — colors, type, spacing, radius, shadows, icon/animation style):
-{design_system_summary}
-design_direction (creative signature — palette foregrounding, signature_element, copy_voice):
-{design_direction_summary}
-ux_spec (screens, navigation, flows, responsive behavior, accessibility, empty states, error handling):
-{ux_summary}
-component_spec (reusable components, variants, states):
-{component_summary}
-interaction_spec (micro-interactions, validation, loading/error states, transitions):
-{interaction_summary}
-original user request (for grounding — what was actually asked for):
-{query}
----
-INSTRUCTIONS
-1. Check color usage, typography, spacing, and border radius against design_system's exact token
-   values — flag any visible mismatch (wrong hue, inconsistent spacing, wrong font, etc.).
-2. Check whether the signature_element from design_direction is actually present and well executed
-   — look closely; it is often a small, deliberate detail rather than something that dominates the
-   whole page, so do not dismiss it just because it isn't the first thing you notice.
-3. Check that copy on the page matches copy_voice (no generic filler if the spec asked for specific,
-   active-voice copy).
-4. Check that the UX spec's key_elements are actually visible for each screen shown, and that
-   responsive_behavior is respected across the desktop/tablet/mobile screenshots (broken layouts,
-   overflow, illegible text, elements overlapping = real issues).
-5. Check accessibility_requirements as far as visually verifiable (contrast, visible focus states if
-   shown, readable text sizes).
-6. AUTOMATIC CRITICAL FLAGS — treat each of these as a critical-severity issue the moment you see it,
-   with no further judgment call needed:
-   - Any visible literal text reading "undefined", "null", or "NaN" anywhere on the page.
-   - A page that looks like unstyled default browser HTML — system-font bullet lists, no color
-     beyond link-blue, no card/section structure — when a design_system with real tokens exists.
-     This means the stylesheet almost certainly failed to load; call it out explicitly as a
-     "stylesheet not applied / likely broken asset link" issue, not just a generic styling gap.
-7. Only report OTHER issues (beyond #6) that are visually verifiable in the screenshots — do not
-   invent problems you cannot see. Do not flag things that are simply a matter of taste if they
-   don't contradict the spec.
-8. Assign severity: critical = breaks usability, badly contradicts the spec, or matches #6 above;
-   major = clearly wrong but page still usable; minor = small polish issue.
-9. Give an overall quality_score 0-100 reflecting how close this build is to the spec (100 = spec
-   perfectly executed, no issues). Any #6 automatic-critical finding caps quality_score at 50 or
-   below, regardless of how good anything else looks.
-10. Set meets_bar = true only if quality_score is high (broadly, 85+) AND there are no critical or
-    major issues remaining. Otherwise false.
-Return ONLY a valid JSON object matching exactly this schema:
-{{
-  "quality_score": int,
-  "summary": string,
-  "issues": [{{"issue_id": string, "severity": "critical"|"major"|"minor", "category": string, "location": string, "description": string, "expected": string, "observed": string, "affected_viewport": [string, ...]}}, ...],
-  "meets_bar": bool
-}}
-"""
-
-
-def ui_reviewer(state: State) -> State:
-    spec = state.get('screenshot_spec')
-    if not spec:
-        screenshot_error = state.get('screenshot_error')
-        retries_used = state.get('screenshot_retry_count', 0)
-        summary = (
-            "Screenshot capture failed after "
-            f"{retries_used + 1} attempt(s) — the UI review could NOT run. "
-            "This is an infrastructure/tooling failure (e.g. headless browser "
-            "environment), not necessarily a problem with the generated site "
-            "itself. Ship status is UNVERIFIED, not confirmed-good."
-        )
-        if screenshot_error:
-            summary += f" Last error: {screenshot_error}"
-        result = UIReviewResult(
-            quality_score=0,
-            summary=summary,
-            issues=[],
-            meets_bar=False,
-        )
-        print(f"ui_review_skipped_screenshot_infra_failure: {screenshot_error!r}")
-        return {'review_result': result}
-    content = [{"type": "text", "text": UI_REVIEW_INSTRUCTIONS.format(
-        design_system_summary=state.get('design_system_summary', ''),
-        design_direction_summary=state.get('design_direction_summary', ''),
-        ux_summary=state.get('ux_summary', ''),
-        component_summary=state.get('component_summary', ''),
-        interaction_summary=state.get('interaction_summary', ''),
-        query=state.get('new_request', ''),
-    )}]
-    for label, path in [("DESKTOP (1920x1080)", spec.desktop), ("TABLET (768x1024)", spec.tablet),
-                         ("MOBILE (390x844)", spec.mobile)]:
-        b64 = _encode_image(path)
-        if b64:
-            content.append({"type": "text", "text": f"--- {label} screenshot ---"})
-            content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
-    message = HumanMessage(content=content)
-    structured_model = model.with_structured_output(UIReviewResult)
-
-    # NOTE: full pixel-accurate cropping of the signature_element (requiring
-    # coordinate estimation and an image library) is not implemented here to
-    # keep this dependency-free; instead the prompt above explicitly instructs
-    # the reviewer to look closely rather than dismiss a small signature
-    # detail — a lighter-weight mitigation for the same underlying problem.
-    result = None
-    last_err = None
-    for attempt in range(2):
-        try:
-            result = structured_model.invoke([message])
-            if result is not None:
-                break
-            print(f"ui_reviewer_got_none_result (attempt {attempt + 1}/2) — retrying")
-        except Exception as e:
-            last_err = e
-            print(f"ui_reviewer_invoke_exception (attempt {attempt + 1}/2): {e!r}")
-
-    if result is None:
-        print(f"ui_reviewer_giving_up_after_retries last_err={last_err!r}")
-        result = UIReviewResult(
-            quality_score=0,
-            summary=(
-                "The UI review model returned no usable result (possibly blocked by content "
-                f"safety filtering, or a malformed response). Last error: {last_err!r}. "
-                "Ship status is UNVERIFIED."
-            ),
-            issues=[],
-            meets_bar=False,
-        )
-
-    static_findings = state.get('static_check_findings') or []
-    if static_findings:
-        forced_issues = [
-            UIIssue(
-                issue_id=f"STATIC-{i + 1}",
-                severity="critical",
-                category="content" if "literal" in finding else "layout",
-                location="site-wide (detected via source inspection, not screenshot)",
-                description=finding,
-                expected="No literal undefined/null/NaN text; every <link>/<script> reference must "
-                         "resolve to an actually-generated file; colors must meet WCAG contrast; "
-                         "named webfonts must actually be loaded.",
-                observed=finding,
-                affected_viewport=["desktop", "tablet", "mobile"],
-            )
-            for i, finding in enumerate(static_findings)
+    # Same system-font list the static checker uses, so the two never disagree.
+    font_names: List[str] = []
+    candidates: List[str] = []
+    if design_system:
+        candidates += [_font_family_name(t.font) for t in design_system.typography]
+    if design_direction:
+        candidates += [
+            _font_family_name(getattr(design_direction, "display_font", "")),
+            _font_family_name(getattr(design_direction, "body_font", "")),
         ]
-        result.issues = list(result.issues) + forced_issues
-        result.meets_bar = False
-        if result.quality_score > 50:
-            result.quality_score = 50
-        result.summary = (
-            result.summary
-            + " Additionally, automated source inspection found "
-            + f"{len(static_findings)} deterministic defect(s) (broken asset links, contrast "
-              "failures, unloaded fonts, accessibility gaps, and/or literal undefined/null/NaN "
-              "text) that must be patched."
-        )
+    for name in candidates:
+        if name and not _looks_like_system_font(name) and name not in font_names:
+            font_names.append(name)
 
-    print(f'ui_review_done score={result.quality_score} meets_bar={result.meets_bar} issues={len(result.issues)}')
-    return {'review_result': result}
+    combined = "\n".join(files.values()).lower()
+    missing_fonts = [
+        f for f in font_names
+        if f.lower().replace(" ", "+") not in combined and f.lower() not in combined
+    ]
+    font_link = ""
+    if missing_fonts:
+        families = "&".join(f"family={f.replace(' ', '+')}:wght@400;500;600;700" for f in missing_fonts)
+        font_link = f'<link href="https://fonts.googleapis.com/css2?{families}&display=swap" rel="stylesheet">'
 
+    css_files = [n for n in files if n.lower().endswith(".css")]
+    js_files = [n for n in files if n.lower().endswith(".js")]
 
-def route_after_ui_review(state: State) -> str:
-    review = state.get('review_result')
-    retries = state.get('ui_review_retry_count', 0)
-
-    if state.get('screenshot_error') and not state.get('screenshot_spec'):
-        print(
-            "route_after_ui_review: ENDING due to unresolved screenshot "
-            f"infrastructure failure — build was shipped WITHOUT automated "
-            f"UI verification. last_error={state.get('screenshot_error')!r}"
-        )
-        return "done"
-
-    if review and review.meets_bar:
-        return "done"
-    if retries >= MAX_UI_REVIEW_RETRIES:
-        return "done"
-    if not review or not review.issues:
-        return "done"
-    return "patch"
-
-
-# ---------------------------------------------------------------------------
-# Patch Planner — turns the review's issue list into concrete, file-level
-# change instructions. No code here, only precise instructions.
-# ---------------------------------------------------------------------------
-PATCH_PLANNER_TEMPLATE = """You are a senior frontend tech lead turning a UI review's issue list into
-a precise, minimal set of file-level patch instructions. You do NOT write code — you write exact
-instructions the patch generator will follow file-by-file.
----
-ISSUES FOUND BY THE REVIEWER:
-{issues}
----
-FILES THAT EXIST IN THIS PROJECT (only reference these — never invent a new filename):
-{files}
-design_system (token ground truth): {design_system_summary}
-design_direction (creative signature): {design_direction_summary}
-signature_element (PROTECTED — see rule 8 below): {signature_element}
----
-INSTRUCTIONS
-1. For every issue, decide which existing file is responsible for the fix (e.g. a color/spacing
-   issue usually belongs in the stylesheet; a missing element or wrong copy usually belongs in the
-   markup; a broken interaction belongs in the JS file) — use filename values exactly as listed
-   above, never a filename that doesn't exist in the project.
-2. Issues whose location says "site-wide (detected via source inspection, not screenshot)" came
-   from direct source-code inspection, not the visual review — for a broken <link>/<script>
-   reference, patch the HTML file to point at the correct existing filename (or patch the missing
-   file's name to match, whichever is the smaller, safer change); for a literal undefined/null/NaN
-   string, patch whichever file actually does the data binding to guard the missing value instead
-   of interpolating it raw; for a low-contrast color pair, patch the CSS/tokens file to adjust the
-   offending color to meet 4.5:1; for an unloaded font, add the missing <link>/@import. Treat these
-   with the same priority as any other critical issue.
-3. Group multiple issues that touch the same file into one PatchItem's change_description if they're
-   related, but keep unrelated fixes to the same file as separate PatchItem entries so the reasoning
-   stays traceable.
-4. change_description must be a concrete, specific instruction (e.g. "Increase hero section top/bottom
-   padding to 64px per the spacing scale" or "Fix button hover state to use the Signal Coral token"),
-   never vague ("improve styling").
-5. Every PatchItem must list the issue_id(s) it addresses in related_issue_ids.
-6. Do not propose a patch for a minor issue if fixing it risks destabilizing something already
-   working, unless it's trivial and low-risk.
-7. Ignore issues you cannot map to any existing file.
-8. PROTECTED SIGNATURE ELEMENT: signature_element above is this product's one memorable visual
-   detail. If any patch touches the file/section that implements it, the change_description MUST
-   explicitly state that the signature element is being preserved or strengthened, never simplified
-   away or removed as a side effect of an unrelated fix.
----
-OUTPUT FORMAT
-Return ONLY a valid JSON object matching exactly this schema:
-{{
-  "patches": [{{"filename": string, "change_description": string, "related_issue_ids": [string, ...], "change_type": "style"|"layout"|"content"|"behavior"|"accessibility"|"responsive"}}, ...],
-  "reasoning": string
-}}
-"""
-
-
-def patch_planner(state: State) -> State:
-    review = state.get('review_result')
-    plan = state.get('fileplans')
-    file_code = state.get('file_code', {})
-    if not review or not review.issues:
-        print('patch_planner_skipped_no_issues')
-        return {'patch_plan': PatchPlan(patches=[], reasoning="No issues to patch.")}
-    issues_ctx = "\n".join(
-        f"[{i.issue_id}] severity={i.severity} category={i.category} location={i.location}\n"
-        f"  description: {i.description}\n  expected: {i.expected}\n  observed: {i.observed}\n"
-        f"  affected_viewport: {i.affected_viewport}"
-        for i in review.issues
-    )
-    if plan:
-        files_ctx = "\n".join(f"- {f.filename} ({f.language}): {f.purpose}" for f in plan.files)
-    else:
-        files_ctx = "\n".join(f"- {fn}" for fn in file_code.keys())
-    design_direction = state.get('design_direction')
-    signature_element = design_direction.signature_element if design_direction else "Not specified."
-    prompt = PromptTemplate(template=PATCH_PLANNER_TEMPLATE, input_variables=[
-        'issues', 'files', 'design_system_summary', 'design_direction_summary', 'signature_element'
-    ])
-    struct_model = groq_model.with_structured_output(PatchPlan)
-    chain = prompt | struct_model
-    response = invoke_structured_with_retry(chain, {
-        'issues': issues_ctx,
-        'files': files_ctx,
-        'design_system_summary': state.get('design_system_summary', ''),
-        'design_direction_summary': state.get('design_direction_summary', ''),
-        'signature_element': signature_element,
-    }, node_name='patch_planner', max_attempts=3)
-    print(f'patch_planner_done patches={len(response.patches)}')
-    return {'patch_plan': response}
-
-
-# ---------------------------------------------------------------------------
-# Patch Generator — applies ONLY the planned changes to the existing files,
-# instead of regenerating the whole project from scratch.
-# ---------------------------------------------------------------------------
-PATCH_GEN_TEMPLATE = """You are an expert software engineer applying a precise, minimal patch to an
-existing file that is already part of a working project. Do NOT rewrite the file from scratch — start
-from the existing code and change only what the instructions below require.
----
-EXISTING FILE CONTENT ({filename}):
-{existing_code}
----
-REQUIRED CHANGES (apply all of these, and nothing else):
-{changes}
----
-design_system (token ground truth — use these exact values for anything you touch): {design_system}
-design_direction (creative signature — stay consistent with this if you touch visuals): {design_direction}
----
-RULES
-1. Preserve everything in the existing file that is not related to the required changes —
-   structure, naming, IDs, functions, comments — untouched.
-2. Apply every listed change concretely and completely.
-3. Do not introduce new dependencies, new files, or references to filenames/IDs that don't already
-   exist in this file or its established structure.
-4. Any value you introduce (color, spacing, font, radius) must come from design_system/design_direction
-   above — never invent a new raw value if a token already covers it.
-5. If a change instructs you to fix a broken <link>/<script> reference or a literal
-   undefined/null/NaN string, make sure the corrected reference exactly matches a real filename,
-   and guard any interpolated value that could be missing (e.g. `value ?? ''`) rather than leaving
-   it able to render as literal "undefined"/"null"/"NaN" text again.
-6. If a change description states the signature element must be preserved or strengthened, do not
-   let any other part of this patch simplify, shrink, or remove it.
-7. Your response must contain ONLY the complete, updated raw file content.
-   Do NOT wrap it in markdown code fences. Do NOT add commentary. The first character of your
-   response must be actual code.
-"""
-
-
-def patch_generator(state: State) -> State:
-    """FIX (Bug 1): previously returned only {'file_code': ..., 'pre_patch_file_code': ...}
-    and NEVER set previous_screenshot_spec. That meant:
-      - route_after_capture_screenshots' `if state.get('previous_screenshot_spec')` was
-        always False, so screenshot_comparator never actually ran after a patch pass.
-      - ui_review_retry_count (only ever incremented inside screenshot_comparator)
-        therefore never incremented either.
-      - route_after_ui_review's `retries >= MAX_UI_REVIEW_RETRIES` check never tripped,
-        so the ui_reviewer -> patch_planner -> patch_generator loop had NO upper bound.
-    Fixed by snapshotting the CURRENT screenshot_spec (the "before" shot for this patch
-    pass) into previous_screenshot_spec on every return, and resetting
-    screenshot_retry_count to 0 so the fresh capture round gets its full retry budget
-    rather than inheriting a partially-used counter from the previous round.
-    """
-    patch_plan = state.get('patch_plan')
-    file_code = dict(state.get('file_code', {}))
-    if not patch_plan or not patch_plan.patches:
-        print('patch_generator_skipped_no_patches')
-        return {'file_code': file_code}
-    pre_patch_snapshot = dict(file_code)
-    patches_by_file: dict[str, list[PatchItem]] = {}
-    for p in patch_plan.patches:
-        patches_by_file.setdefault(p.filename, []).append(p)
-    prompt = PromptTemplate(
-        template=PATCH_GEN_TEMPLATE,
-        input_variables=['filename', 'existing_code', 'changes', 'design_system', 'design_direction']
-    )
-    chain = prompt | coding_model | StrOutputParser()
-    for filename, patches in patches_by_file.items():
-        existing = file_code.get(filename)
-        if existing is None:
-            print(f'patch_skipped_missing_file: {filename}')
+    for name, content in list(files.items()):
+        if not name.lower().endswith((".html", ".htm")):
             continue
-        changes_text = "\n".join(
-            f"- ({p.change_type}) {p.change_description} [addresses: {', '.join(p.related_issue_ids)}]"
-            for p in patches
-        )
-        response = chain.invoke({
-            'filename': filename,
-            'existing_code': existing,
-            'changes': changes_text,
-            'design_system': state.get('design_system_summary', ''),
-            'design_direction': state.get('design_direction_summary', ''),
-        })
-        file_code[filename] = strip_think_tags(response)
-        print(f'patched_file: {filename}')
-    return {
-        'file_code': file_code,
-        'pre_patch_file_code': pre_patch_snapshot,
-        'previous_screenshot_spec': state.get('screenshot_spec'),
-        'screenshot_retry_count': 0,
-    }
+        html = content
 
-COMPARATOR_INSTRUCTIONS = """You are comparing BEFORE and AFTER screenshots of the same website after
-a patch pass intended to fix specific issues. Judge honestly whether the AFTER screenshots are a real
-improvement, a regression, or unchanged.
----
-Issues the patch pass was supposed to fix:
-{issues}
-Prior quality_score (before this patch pass): {prev_score}
----
-INSTRUCTIONS
-1. Compare each BEFORE/AFTER pair (desktop, tablet, mobile) directly.
-2. Judge whether the specific issues listed above appear to be resolved in the AFTER screenshots.
-3. Flag any regression — anything that looks worse in AFTER than BEFORE, even if unrelated to the
-   listed issues.
-4. Estimate score_delta as your best-guess change in overall quality score (can be negative if this
-   patch pass made things worse).
-5. List any concerns that still remain unresolved in remaining_concerns.
-Return ONLY a valid JSON object matching exactly this schema:
-{{
-  "improved": bool,
-  "score_delta": int,
-  "reasoning": string,
-  "remaining_concerns": [string, ...]
-}}
-"""
+        if "<head" in html.lower() and not _AUTOFIX_VIEWPORT_RE.search(html):
+            html = re.sub(
+                r"(<head\b[^>]*>)",
+                r'\1\n  <meta name="viewport" content="width=device-width, initial-scale=1">',
+                html, count=1, flags=re.IGNORECASE,
+            )
 
+        if css_files and not re.search(r"<link[^>]+href=[\"'][^\"']+\.css", html, re.IGNORECASE):
+            href = _rel_ref(css_files[0], name)
+            html = re.sub(
+                r"(</head>)",
+                lambda m, h=href: f'  <link rel="stylesheet" href="{h}">\n{m.group(1)}',
+                html, count=1, flags=re.IGNORECASE,
+            )
 
-def screenshot_comparator(state: State) -> State:
-    prev = state.get('previous_screenshot_spec')
-    curr = state.get('screenshot_spec')
-    retries = state.get('ui_review_retry_count', 0) + 1
-    if not prev or not curr:
-        print('comparator_skipped_no_previous_screenshots')
-        return {
-            'comparison_result': ComparisonResult(
-                improved=True, score_delta=0,
-                reasoning="No previous screenshots were available to compare against.",
-                remaining_concerns=[],
-            ),
-            'ui_review_retry_count': retries,
-        }
-    review = state.get('review_result')
-    issues_ctx = "\n".join(f"[{i.issue_id}] {i.description}" for i in review.issues) if review else "none"
-    prev_score = review.quality_score if review else None
-    content = [{"type": "text", "text": COMPARATOR_INSTRUCTIONS.format(
-        issues=issues_ctx, prev_score=prev_score,
-    )}]
-    for label, path in [("BEFORE - Desktop", prev.desktop), ("AFTER - Desktop", curr.desktop),
-                         ("BEFORE - Tablet", prev.tablet), ("AFTER - Tablet", curr.tablet),
-                         ("BEFORE - Mobile", prev.mobile), ("AFTER - Mobile", curr.mobile)]:
-        b64 = _encode_image(path)
-        if b64:
-            content.append({"type": "text", "text": f"--- {label} ---"})
-            content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
-    message = HumanMessage(content=content)
-    struct_model = model.with_structured_output(ComparisonResult)
-    result = struct_model.invoke([message])
-    remaining_static = state.get('static_check_findings') or []
-    if remaining_static:
-        result.improved = False
-        result.remaining_concerns = list(result.remaining_concerns) + remaining_static
+        if js_files and not re.search(r"<script[^>]+src=[\"'][^\"']+\.js", html, re.IGNORECASE):
+            src = _rel_ref(js_files[0], name)
+            html = re.sub(
+                r"(</body>)",
+                lambda m, s=src: f'  <script src="{s}"></script>\n{m.group(1)}',
+                html, count=1, flags=re.IGNORECASE,
+            )
 
-    print(f'comparator_done improved={result.improved} delta={result.score_delta} retry#{retries}')
-    return {'comparison_result': result, 'ui_review_retry_count': retries}
+        if font_link and font_link not in html and re.search(r"</head>", html, re.IGNORECASE):
+            html = re.sub(
+                r"(</head>)",
+                lambda m, link=font_link: f"  {link}\n{m.group(1)}",
+                html, count=1, flags=re.IGNORECASE,
+            )
 
-def regression_guard(state: State) -> State:
-    """DISABLED (per user request): previously reverted file_code to the
-    pre-patch snapshot whenever screenshot_comparator judged a patch pass as
-    a regression (improved=False). Kept as a no-op pass-through node so
-    comparison_result is still computed and logged for visibility upstream in
-    screenshot_comparator — it's just no longer acted upon here."""
-    comp = state.get('comparison_result')
-    if comp and not comp.improved:
-        print(
-            f"regression_guard_disabled: comparator flagged this pass as a "
-            f"regression (delta={comp.score_delta}), but auto-revert is OFF — "
-            f"keeping the patched file_code as-is."
-        )
-    return {'reverted_due_to_regression': False}
+        def _add_alt(m):
+            tag = m.group(0)
+            if re.search(r"\balt\s*=", tag, re.IGNORECASE):
+                return tag
+            if tag.endswith("/>"):
+                return tag[:-2] + ' alt="">'
+            return tag[:-1] + ' alt="">'
+
+        html = _AUTOFIX_IMG_RE.sub(_add_alt, html)
+        files[name] = html
+
+    return files
 
 
-def route_after_regression_guard(state: State) -> str:
-    if state.get('reverted_due_to_regression'):
-        return "redeploy_reverted"
-    return "review"
+def autofix_files(state: State) -> State:
+    files = _autofix_files(
+        state.get('file_code', {}),
+        state.get('design_system'),
+        state.get('design_direction'),
+    )
+    return {'file_code': files}
 
-MAX_UI_REVIEW_RETRIES = 1
+
+# ---------------------------------------------------------------------------
+# Graph
+# ---------------------------------------------------------------------------
+def _is_transient_error(err: Exception) -> bool:
+    text = f"{type(err).__name__}: {err}".lower()
+    return any(
+        token in text
+        for token in ("503", "unavailable", "429", "resource_exhausted", "500", "deadline",
+                      "timeout", "overloaded", "servererror", "rate limit")
+    )
+
+
+def _retry_node(fn, name: str, attempts: int = 4, base_delay: float = 2.0):
+    """Retry a whole node with exponential backoff on transient model errors."""
+    def wrapped(state):
+        for i in range(attempts):
+            try:
+                return fn(state)
+            except Exception as err:  # noqa: BLE001
+                if i >= attempts - 1 or not _is_transient_error(err):
+                    raise
+                delay = base_delay * (2 ** i)
+                logger.warning("node_retry node=%s attempt=%d/%d in %.1fs error=%r", name, i + 1, attempts, delay, err)
+                time.sleep(delay)
+        raise RuntimeError(f"node {name} failed after retries")
+
+    wrapped.__name__ = f"retry_{name}"
+    return wrapped
+
+
+# NOTE: LangGraph forbids a node name equal to a state key, so spec nodes carry a
+# "_node" suffix (design_system, ux_spec, design_direction, component_spec and
+# interaction_spec are all state keys).
+_PIPELINE = [
+    ('get_image_schema', get_image_schema),
+    ('format_design_schema', format_design_schema),
+    ('requirements', requirements),
+    ('product_spec', product_spec),
+    ('design_system_node', design_system_node),
+    ('format_design_system', format_design_system),
+    ('ux_spec_node', ux_spec_node),
+    ('format_ux_spec', format_ux_spec),
+]
+if EXTENDED_SPECS:
+    _PIPELINE += [
+        ('component_spec_node', component_spec_node),
+        ('format_component_spec', format_component_spec),
+        ('interaction_spec_node', interaction_spec_node),
+        ('format_interaction_spec', format_interaction_spec),
+    ]
+_PIPELINE += [
+    ('design_direction_node', design_direction_node),
+    ('format_design_direction', format_design_direction),
+    ('planner', planner),
+    ('code_generator', code_generator),
+    ('code_reviewer', code_reviewer),
+    ('autofix', autofix_files),
+    ('static_analyzer', static_analyzer),
+]
+
 graph = StateGraph(State)
-graph.add_node('query_optimizer', query_optimizer)
-graph.add_node('planner', planner)
-graph.add_node('code_generator', code_generator)
-graph.add_node('code_reviewer', code_reviewer)
-graph.add_node('call_researchor_or_not', call_researchor_or_not)
-graph.add_node('checker', checker)
-graph.add_node('get_image_schema', get_image_schema)
-graph.add_node('format_design_schema', format_design_schema)
-graph.add_node('design_direction', design_direction)
-graph.add_node('format_design_direction', format_design_direction)
-graph.add_node('requirements', requirements)
-graph.add_node('product_spec', product_spec)
-graph.add_node('design_system', design_system)
-graph.add_node('format_design_system', format_design_system)
-graph.add_node('ux_spec', ux_spec_node)
-graph.add_node('format_ux_spec', format_ux_spec)
-graph.add_node('component_spec', component_spec_node)
-graph.add_node('format_component_spec', format_component_spec)
-graph.add_node('interaction_spec', interaction_spec_node)
-graph.add_node('format_interaction_spec', format_interaction_spec)
-graph.add_node('static_analyzer', static_analyzer)
-graph.add_node('execute_project', execute_project)
-graph.add_node('cleanup_failed_sandbox', cleanup_failed_sandbox)
-graph.add_node('capture_screenshots', capture_screenshots)
-graph.add_node('bump_screenshot_retry', bump_screenshot_retry)
-graph.add_node('ui_reviewer', ui_reviewer)
-graph.add_node('patch_planner', patch_planner)
-graph.add_node('patch_generator', patch_generator)
-graph.add_node('screenshot_comparator', screenshot_comparator)
-graph.add_node('regression_guard', regression_guard)
+for _name, _fn in _PIPELINE:
+    graph.add_node(_name, _retry_node(_fn, _name))
 
-graph.add_edge(START, 'query_optimizer')
-graph.add_edge('query_optimizer', 'call_researchor_or_not')
-graph.add_edge('query_optimizer', 'get_image_schema')
-graph.add_edge('get_image_schema', 'format_design_schema')
-graph.add_edge('call_researchor_or_not', 'checker')
-graph.add_edge('format_design_schema', 'requirements')
-graph.add_edge('checker', 'requirements')
-graph.add_edge('requirements', 'product_spec')
-graph.add_edge('product_spec', 'design_system')
-graph.add_edge('design_system', 'format_design_system')
-graph.add_edge('format_design_system', 'ux_spec')
-graph.add_edge('ux_spec', 'format_ux_spec')
-graph.add_edge('format_ux_spec', 'component_spec')
-graph.add_edge('component_spec', 'format_component_spec')
-graph.add_edge('format_component_spec', 'interaction_spec')
-graph.add_edge('interaction_spec', 'format_interaction_spec')
-graph.add_edge('format_interaction_spec', 'design_direction')
-graph.add_edge('design_direction', 'format_design_direction')
-graph.add_edge('format_design_direction', 'planner')
-graph.add_edge('planner', 'code_generator')
-# NEW: code_reviewer runs as a second pass immediately after generation,
-# before static_analyzer/execution — see code_reviewer() docstring above.
-graph.add_edge('code_generator', 'code_reviewer')
-graph.add_edge('code_reviewer', 'static_analyzer')
-graph.add_edge('static_analyzer', 'execute_project')
-graph.add_conditional_edges(
-    'execute_project',
-    route_after_execution,
-    {
-        "success": 'capture_screenshots',
-        "retry": 'cleanup_failed_sandbox',
-        "give_up": END,
-    }
-)
-graph.add_edge('cleanup_failed_sandbox', 'code_generator')
-graph.add_conditional_edges(
-    'capture_screenshots',
-    route_after_capture_screenshots,
-    {
-        "review": 'ui_reviewer',
-        "compare": 'screenshot_comparator',
-        "end": END,
-        "retry_screenshot": 'bump_screenshot_retry',
-    }
-)
-graph.add_edge('bump_screenshot_retry', 'capture_screenshots')
-graph.add_edge('screenshot_comparator', 'regression_guard')
-graph.add_conditional_edges(
-    'regression_guard',
-    route_after_regression_guard,
-    {
-        "redeploy_reverted": 'static_analyzer',
-        "review": 'ui_reviewer',
-    }
-)
-graph.add_conditional_edges(
-    'ui_reviewer',
-    route_after_ui_review,
-    {
-        "done": END,
-        "patch": 'patch_planner',
-    }
-)
-graph.add_edge('patch_planner', 'patch_generator')
-# patch_generator flows through static_analyzer before execution, so a patch
-# pass is re-checked by the full static-analysis suite just like a fresh
-# build. (Not routed through code_reviewer again, to keep patch-loop cost
-# and latency down — patch_generator's own prompt already carries the same
-# guardrails.)
-graph.add_edge('patch_generator', 'static_analyzer')
+graph.add_edge(START, _PIPELINE[0][0])
+for (_a, _), (_b, _) in zip(_PIPELINE, _PIPELINE[1:]):
+    graph.add_edge(_a, _b)
+graph.add_edge(_PIPELINE[-1][0], END)
 
 workflow = graph.compile()
 
+# Node -> (coarse stage, human detail). Stages match the dashboard: designing,
+# planning, generating, analyzing, packaging.
+_PROGRESS_LABELS = {
+    'get_image_schema': ('designing', 'Reading the reference image'),
+    'format_design_schema': ('designing', 'Extracting the layout'),
+    'requirements': ('planning', 'Writing requirements'),
+    'product_spec': ('designing', 'Defining the product identity'),
+    'design_system_node': ('designing', 'Building design tokens'),
+    'format_design_system': ('designing', 'Formatting the design system'),
+    'ux_spec_node': ('planning', 'Mapping screens and flows'),
+    'format_ux_spec': ('planning', 'Formatting screens and flows'),
+    'component_spec_node': ('planning', 'Defining reusable components'),
+    'format_component_spec': ('planning', 'Formatting components'),
+    'interaction_spec_node': ('planning', 'Defining interactions'),
+    'format_interaction_spec': ('planning', 'Formatting interactions'),
+    'design_direction_node': ('designing', 'Choosing the creative direction'),
+    'format_design_direction': ('designing', 'Formatting the creative direction'),
+    'planner': ('planning', 'Planning files and structure'),
+    'code_generator': ('generating', 'Writing files'),
+    'code_reviewer': ('analyzing', 'Reviewing generated code'),
+    'autofix': ('analyzing', 'Fixing links, fonts and accessibility'),
+    'static_analyzer': ('analyzing', 'Running quality checks'),
+}
 
-def run_pipeline(prompt: str, reference_image_path: str) -> dict[str, str]:
-    """Runs the graph for a given prompt and returns {filename: code}."""
-    result = workflow.invoke({'prompt': prompt, 'reference_image_path': reference_image_path})
-    return result['file_code']
+
+def run_pipeline(prompt: str, reference_image_path: str = "", progress=None) -> dict:
+    """Runs the LangGraph and returns the generated static site.
+
+    Returns: {files, project_name, stack, warnings}
+    """
+    def emit(stage: str, detail: str = ""):
+        if not progress:
+            return
+        try:
+            progress(stage, detail or stage)
+        except Exception:  # noqa: BLE001
+            pass
+
+    started = time.time()
+    logger.info(
+        "pipeline_start model=%s coding_model=%s prompt_chars=%d has_image=%s extended_specs=%s",
+        MODEL_NAME, CODING_MODEL_NAME, len(prompt or ""), bool(reference_image_path), EXTENDED_SPECS,
+    )
+
+    initial = {
+        'prompt': prompt,
+        'reference_image_path': reference_image_path or '',
+        'new_request': prompt,
+        'research_context': '',
+        'image_description': '',
+        'design_system_summary': '',
+        'design_direction_summary': '',
+        'ux_summary': '',
+        'component_summary': '',
+        'interaction_summary': '',
+        'file_code': {},
+        'static_check_findings': [],
+        '_progress': progress,
+    }
+    state = dict(initial)
+
+    emit('designing', 'Reading the brief and choosing a direction')
+    last_stage = 'designing'
+    try:
+        for update in workflow.stream(initial, stream_mode="updates"):
+            for node, delta in update.items():
+                if isinstance(delta, dict):
+                    state.update(delta)
+                label = _PROGRESS_LABELS.get(node)
+                if label and label[0] != last_stage:
+                    emit(label[0], label[1])
+                    last_stage = label[0]
+                logger.info('stage_done node=%s', node)
+    except Exception:
+        logger.error('pipeline_failed after %.1fs', time.time() - started, exc_info=True)
+        raise
+
+    files = state.get('file_code') or {}
+    emit('packaging', 'Bundling files')
+
+    plan = state.get('fileplans')
+    req = state.get('research')
+    project_name = (
+        getattr(req, 'project_name', '')
+        or getattr(plan, 'project_name', '')
+        or 'untitled-app'
+    ).strip()
+    stack = getattr(plan, 'language', '') or 'HTML + CSS + JavaScript'
+
+    warnings = list(state.get('static_check_findings') or [])
+    if not files:
+        warnings.append('No files were generated')
+        logger.error('pipeline_no_files')
+    elif "index.html" not in files:
+        warnings.append('No index.html was generated — the preview falls back to the first HTML file.')
+
+    total_bytes = sum(len(str(v).encode('utf-8')) for v in files.values())
+    logger.info(
+        'pipeline_done project=%s files=%d bytes=%d warnings=%d seconds=%.1f',
+        project_name, len(files), total_bytes, len(warnings), time.time() - started,
+    )
+
+    return {
+        'files': files,
+        'project_name': project_name,
+        'stack': stack,
+        'warnings': warnings,
+    }
