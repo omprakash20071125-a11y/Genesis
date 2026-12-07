@@ -1,2111 +1,986 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ziporg.ai — prompt in, app out</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Genesis Studio — Describe it. Watch it build.</title>
+  <meta name="description" content="Genesis Studio turns a plain-language prompt (or a sketch) into a complete, downloadable website with live preview.">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+  globalThis.tailwind = globalThis.tailwind || {};
+  globalThis.tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          'light-primary': '#5300B7', 'light-on-primary': '#FFFFFF', 'light-primary-container': '#6D28D9',
+          'light-secondary': '#B81059', 'light-secondary-container': '#FD4E8A', 'light-tertiary': '#792200',
+          'light-tertiary-container': '#A13100', 'light-on-tertiary-container': '#FFC1AD',
+          'light-error': '#BC140D', 'light-error-container': '#FFDAD5', 'light-on-error-container': '#930002',
+          'light-surface': '#FDF8FF', 'light-on-surface': '#1C1A28', 'light-surface-container-lowest': '#FFFFFF',
+          'light-surface-container-low': '#F7F1FF', 'light-surface-container': '#F1EBFF',
+          'light-surface-container-high': '#EBE5FA', 'light-surface-variant': '#E9DFF4',
+          'light-on-surface-variant': '#4A4455', 'light-outline-variant': '#CCC3D7', 'light-outline': '#7B7486',
+          'light-on-secondary-container': '#590027',
+          'dark-primary': '#D3BBFF', 'dark-on-primary': '#3F008D', 'dark-primary-container': '#6D28D9',
+          'dark-secondary': '#FFB1C3', 'dark-secondary-container': '#AD0051', 'dark-tertiary': '#FFB59D',
+          'dark-tertiary-container': '#A13100', 'dark-on-tertiary-container': '#FFC1AD',
+          'dark-error': '#FFB4A8', 'dark-error-container': '#930002', 'dark-on-error-container': '#FFDAD5',
+          'dark-surface': '#141120', 'dark-on-surface': '#E6DFF4', 'dark-surface-container-lowest': '#0F0C1A',
+          'dark-surface-container-low': '#1C1A28', 'dark-surface-container': '#201E2D',
+          'dark-surface-container-high': '#2B2837', 'dark-surface-variant': '#4A4455',
+          'dark-on-surface-variant': '#CCC3D7', 'dark-outline-variant': '#4A4455', 'dark-outline': '#958DA1',
+          'dark-on-secondary-container': '#FFBBCA', 'dark-on-primary-container': '#DAC5FF',
+        },
+        borderRadius: { 'sm': '4px', 'DEFAULT': '8px', 'md': '12px', 'lg': '16px', 'xl': '24px', 'full': '9999px' },
+        spacing: { 'gutter-xs': '4px', 'gutter-sm': '8px', 'gutter-md': '16px', 'gutter-lg': '24px', 'gutter-xl': '32px', 'section': '48px', 'page-margin': '24px' },
+        fontFamily: {
+          display: ['"Plus Jakarta Sans"', 'sans-serif'], body: ['"Inter"', 'sans-serif'],
+          label: ['"Inter"', 'sans-serif'], mono: ['"JetBrains Mono"', 'monospace'],
+        },
+        fontSize: {
+          'display-xl': ['64px', { lineHeight: '68px', letterSpacing: '-1.4px', fontWeight: '700' }],
+          'display-md': ['36px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+          'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '600' }],
+          'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+          'title-lg': ['18px', { lineHeight: '24px', fontWeight: '600' }],
+          'title-md': ['15px', { lineHeight: '22px', fontWeight: '600' }],
+          'body-lg': ['16px', { lineHeight: '24px', fontWeight: '400' }],
+          'body-md': ['14px', { lineHeight: '20px', fontWeight: '400' }],
+          'label-lg': ['14px', { lineHeight: '20px', fontWeight: '600' }],
+          'label-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+          'mono-sm': ['13px', { lineHeight: '18px', fontWeight: '400' }],
+        },
+      },
+    },
+  };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Plus+Jakarta+Sans:wght@500..800&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+  <style>
+    html { scroll-behavior: smooth; }
+    .material-symbols-outlined { display:inline-block; width:1em; height:1em; line-height:1 !important; overflow:hidden; white-space:nowrap; direction:ltr; vertical-align:middle; }
+    .apple-glass { backdrop-filter: blur(28px) saturate(180%); -webkit-backdrop-filter: blur(28px) saturate(180%); box-shadow: inset 0 1px 1px rgba(255,255,255,.92), inset 0 -1px 1px rgba(83,0,183,.06), 0 16px 40px -12px rgba(83,0,183,.14); }
+    .dark .apple-glass { box-shadow: inset 0 1px 1px rgba(255,255,255,.22), inset 0 -1px 1px rgba(0,0,0,.35), 0 20px 48px -12px rgba(0,0,0,.55); }
+    .apple-glass-subtle { backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); box-shadow: inset 0 1px 0 rgba(255,255,255,.85), 0 6px 20px -6px rgba(83,0,183,.10); }
+    .dark .apple-glass-subtle { box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 8px 24px -6px rgba(0,0,0,.45); }
+    .spin { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .code-scroll::-webkit-scrollbar, .tree-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+    .code-scroll::-webkit-scrollbar-thumb, .tree-scroll::-webkit-scrollbar-thumb { background: rgba(120,120,140,.35); border-radius: 9999px; }
+    pre code.hljs { background: transparent; padding: 0; }
 
-  :root{
-    --bg: #111318;
-    --surface: #191c22;
-    --surface-2: #20242c;
-    --border: #2a2f38;
-    --text: #edeef0;
-    --muted: #8a8f98;
-    --amber: #ffb020;
-    --amber-dim: #a9741a;
-    --teal: #4dd9c0;
-    --error: #ff6b5e;
-    --radius: 10px;
-  }
-
-  html[data-theme="light"]{
-    --bg: #f6f4ee;
-    --surface: #ffffff;
-    --surface-2: #f0ede4;
-    --border: #ddd7c8;
-    --text: #17181c;
-    --muted: #6b6f76;
-    --amber: #c9791a;
-    --amber-dim: #a9741a;
-    --teal: #0f8f79;
-    --error: #d9463b;
-  }
-
-  /* ---------- OVERCLOCK (third mode) ----------
-     concept: the brand's own zipper/circuit motif pushed to its logical
-     extreme — a glowing "power seam" running through the console border
-     and zipper track, a faint circuit-grid backdrop, and a slow scanline
-     sweep. reuses --amber/--teal as the two neon rails so every existing
-     component (buttons, pills, zipper teeth, links) re-themes for free. */
-  html[data-theme="cyber"]{
-    --bg: #06070f;
-    --surface: #0c0e1d;
-    --surface-2: #121528;
-    --border: #2a2e5c;
-    --text: #ecefff;
-    --muted: #848dc4;
-    --amber: #ff3ecf;
-    --amber-dim: #b0209b;
-    --teal: #2fe4ff;
-    --error: #ff4d6d;
-  }
-
-  /* subtle cross-fade when switching between the console and chat views */
-  @view-transition{
-    navigation: auto;
-  }
-  ::view-transition-old(root),
-  ::view-transition-new(root){
-    animation-duration: 0.32s;
-    animation-timing-function: cubic-bezier(.2,.7,.3,1);
-  }
-
-  *{ box-sizing: border-box; }
-  html{ scroll-behavior: smooth; }
-  body{
-    margin:0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: 'Inter', sans-serif;
-    -webkit-font-smoothing: antialiased;
-    background-image:
-      radial-gradient(circle at 12% -10%, rgba(255,176,32,0.08), transparent 40%),
-      radial-gradient(circle at 88% 10%, rgba(77,217,192,0.06), transparent 40%);
-    transition: background-color .25s ease, color .25s ease;
-  }
-
-  a{ color: inherit; }
-
-  ::selection{ background: var(--amber); color: #16130a; }
-
-  :focus-visible{
-    outline: 2px solid var(--amber);
-    outline-offset: 3px;
-  }
-
-  .wrap{
-    max-width: 1180px;
-    margin: 0 auto;
-    padding: 0 28px;
-  }
-
-  /* film-grain texture, applied over everything, very low opacity */
-  body::after{
-    content:'';
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    pointer-events: none;
-    opacity: 0.035;
-    mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
-  }
-
-  /* ---------- ANNOUNCEMENT STRIP ---------- */
-  .announce{
-    position: relative;
-    z-index: 21;
-    background: linear-gradient(90deg, rgba(255,176,32,0.12), rgba(77,217,192,0.08));
-    border-bottom: 1px solid var(--border);
-  }
-  .announce .wrap{
-    display:flex;
-    align-items:center;
-    justify-content: center;
-    gap: 10px;
-    padding: 9px 28px;
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12.5px;
-    color: var(--text);
-    text-align:center;
-  }
-  .announce strong{ color: var(--amber); font-weight: 600; }
-  .announce .close-announce{
-    position:absolute;
-    right: 20px;
-    top: 50%;
-    transform: translateY(-50%);
-    appearance:none;
-    border:0;
-    background:transparent;
-    color: var(--muted);
-    cursor:pointer;
-    font-size: 15px;
-    line-height:1;
-    padding: 4px;
-  }
-  .announce .close-announce:hover{ color: var(--text); }
-  .announce.hide{ display:none; }
-
-  /* ---------- NAV ---------- */
-  header{
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    backdrop-filter: blur(10px);
-    background: rgba(17,19,24,0.75);
-    border-bottom: 1px solid var(--border);
-  }
-  html[data-theme="light"] header{
-    background: rgba(246,244,238,0.75);
-  }
-  nav.wrap{
-    display:flex;
-    align-items:center;
-    justify-content: space-between;
-    height: 68px;
-  }
-  .brand{
-    display:flex;
-    align-items:center;
-    gap:10px;
-    font-family:'Space Grotesk', sans-serif;
-    font-weight:700;
-    font-size: 19px;
-    letter-spacing: -0.02em;
-    text-decoration:none;
-  }
-  .brand .dot{ color: var(--amber); transition: color .25s ease; }
-  .brand .brand-name{ white-space: nowrap; }
-  .brand svg{ display:block; filter: drop-shadow(0 0 6px rgba(255,176,32,0.45)); }
-  .version-pill{
-    font-family:'JetBrains Mono', monospace;
-    font-size: 10.5px;
-    font-weight: 600;
-    color: var(--teal);
-    background: rgba(77,217,192,0.1);
-    border: 1px solid rgba(77,217,192,0.3);
-    padding: 3px 8px;
-    border-radius: 999px;
-    letter-spacing: 0.03em;
-    margin-left: 4px;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    align-self: center;
-  }
-
-  .nav-links{
-    display:flex;
-    gap: 28px;
-    font-size: 14px;
-    color: var(--muted);
-  }
-  .nav-links a{ text-decoration:none; transition: color .15s ease; }
-  .nav-links a:hover{ color: var(--text); }
-  .nav-links a.current{ color: var(--amber); }
-
-  .nav-cta{
-    font-family:'JetBrains Mono', monospace;
-    font-size: 13px;
-    color: var(--text);
-    border: 1px solid var(--border);
-    padding: 8px 14px;
-    border-radius: 7px;
-    text-decoration:none;
-    background: var(--surface);
-    transition: border-color .15s ease;
-  }
-  .nav-cta:hover{ border-color: var(--amber-dim); }
-
-  .theme-toggle{
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    width: 38px;
-    height: 38px;
-    padding: 0;
-    cursor: pointer;
-  }
-  .theme-toggle svg{ width:17px; height:17px; display:block; }
-
-  @media (max-width: 760px){ .nav-links{ display:none; } }
-
-  /* ---------- entrance animations ---------- */
-  @keyframes fadeUp{
-    from{ opacity:0; transform: translateY(14px); }
-    to{ opacity:1; transform: translateY(0); }
-  }
-  .reveal{
-    opacity: 0;
-    animation: fadeUp .6s cubic-bezier(.2,.7,.3,1) forwards;
-  }
-  .reveal-1{ animation-delay: .02s; }
-  .reveal-2{ animation-delay: .10s; }
-  .reveal-3{ animation-delay: .18s; }
-  .reveal-4{ animation-delay: .28s; }
-  .reveal-5{ animation-delay: .36s; }
-
-  /* ---------- HERO ---------- */
-  .hero{
-    padding: 76px 0 40px;
-  }
-  .eyebrow{
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12.5px;
-    color: var(--teal);
-    letter-spacing: 0.06em;
-    display:flex;
-    align-items:center;
-    gap: 10px;
-    margin-bottom: 22px;
-  }
-  .eyebrow::before{
-    content:'';
-    width: 7px; height: 7px;
-    background: var(--teal);
-    border-radius: 50%;
-    box-shadow: 0 0 0 3px rgba(77,217,192,0.18);
-  }
-
-  h1{
-    font-family:'Space Grotesk', sans-serif;
-    font-weight: 700;
-    font-size: clamp(36px, 5.2vw, 62px);
-    line-height: 1.03;
-    letter-spacing: -0.028em;
-    margin: 0 0 18px;
-    max-width: 780px;
-  }
-  h1 .accent{
-    background: linear-gradient(100deg, var(--amber), #ffd27a 50%, var(--amber));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-
-  .sub{
-    font-size: 17px;
-    line-height: 1.6;
-    color: var(--muted);
-    max-width: 560px;
-    margin: 0 0 44px;
-  }
-
-  /* ---------- CONSOLE (main product) ---------- */
-  .console-frame{
-    padding: 1px;
-    border-radius: calc(var(--radius) + 2px);
-    background: linear-gradient(135deg, rgba(255,176,32,0.55), rgba(77,217,192,0.35) 45%, rgba(255,176,32,0.12) 80%);
-    box-shadow: 0 40px 80px -35px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,176,32,0.05);
-  }
-  .console{
-    display: grid;
-    grid-template-columns: 1.15fr 0.85fr;
-    gap: 0;
-    border-radius: var(--radius);
-    overflow: hidden;
-    background: var(--surface);
-  }
-  @media (max-width: 860px){
-    .console{ grid-template-columns: 1fr; }
-  }
-
-  /* chat-with-code console shell (single column, stacked vertically) —
-     mirrors .console's overflow/background/radius handling so the
-     gradient .console-frame border has an opaque surface to sit on,
-     instead of bleeding its amber/teal gradient through into the
-     empty-state and chat content underneath it. */
-  .chat-console{
-    display:flex;
-    flex-direction: column;
-    border-radius: var(--radius);
-    overflow: hidden;
-    background: var(--surface);
-    min-height: 340px;
-  }
-
-  .console-pane{ display:flex; flex-direction:column; min-height: 340px; }
-  .pane-left{ border-right: 1px solid var(--border); position: relative; }
-  @media (max-width: 860px){ .pane-left{ border-right:none; border-bottom: 1px solid var(--border); } }
-
-  .pane-head{
-    display:flex;
-    align-items:center;
-    justify-content: space-between;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface-2);
-  }
-  .pane-title{
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12px;
-    color: var(--muted);
-    display:flex;
-    align-items:center;
-    gap:8px;
-  }
-  .traffic{ display:flex; gap:6px; }
-  .traffic span{ width:9px; height:9px; border-radius:50%; background:#3a3f4a; }
-
-  .editor{
-    flex:1;
-    display:flex;
-    font-family:'JetBrains Mono', monospace;
-    font-size: 14.5px;
-    line-height: 1.7;
-  }
-  .gutter{
-    padding: 18px 12px;
-    color: #454b56;
-    text-align:right;
-    user-select:none;
-    border-right: 1px solid var(--border);
-    background: rgba(255,255,255,0.01);
-  }
-  #prompt{
-    flex:1;
-    resize: none;
-    border:0;
-    outline:0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    padding: 18px 16px;
-    min-height: 190px;
-  }
-  #prompt::placeholder{ color: #4a5058; }
-
-  /* ---------- reference image attachment ---------- */
-  .attach-row{
-    display:none;
-    align-items:center;
-    gap: 10px;
-    padding: 0 16px 14px;
-  }
-  .attach-row.show{ display:flex; }
-  .attach-chip{
-    display:flex;
-    align-items:center;
-    gap: 9px;
-    padding: 5px 10px 5px 5px;
-    background: rgba(255,176,32,0.08);
-    border: 1px solid rgba(255,176,32,0.28);
-    border-radius: 7px;
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12px;
-    color: var(--text);
-    max-width: 100%;
-  }
-  .attach-chip img{
-    width: 26px; height: 26px;
-    object-fit: cover;
-    border-radius: 5px;
-    flex-shrink:0;
-    display:block;
-  }
-  .attach-chip .attach-name{
-    overflow:hidden;
-    text-overflow:ellipsis;
-    white-space:nowrap;
-    max-width: 200px;
-  }
-  .attach-chip .attach-size{ color: var(--muted); flex-shrink:0; }
-  .attach-remove{
-    appearance:none;
-    border:0;
-    background: transparent;
-    color: var(--muted);
-    cursor:pointer;
-    font-family: inherit;
-    font-size: 15px;
-    line-height:1;
-    padding: 2px 4px;
-    margin-left: 2px;
-    border-radius: 4px;
-    flex-shrink:0;
-  }
-  .attach-remove:hover{ color: var(--error); }
-
-  .drop-overlay{
-    position:absolute;
-    inset:0;
-    z-index: 6;
-    display:none;
-    align-items:center;
-    justify-content:center;
-    text-align:center;
-    background: rgba(17,19,24,0.94);
-    border: 2px dashed var(--amber);
-    font-family:'JetBrains Mono', monospace;
-    font-size: 13px;
-    color: var(--amber);
-  }
-  html[data-theme="light"] .drop-overlay{
-    background: rgba(246,244,238,0.94);
-  }
-  .drop-overlay.show{ display:flex; }
-
-  .pane-foot{
-    padding: 14px 16px;
-    border-top: 1px solid var(--border);
-    display:flex;
-    align-items:center;
-    justify-content: space-between;
-    gap: 12px;
-    background: var(--surface-2);
-  }
-  .char-count{
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .foot-actions{
-    display:flex;
-    align-items:center;
-    gap: 8px;
-  }
-
-  .icon-btn{
-    appearance:none;
-    cursor:pointer;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    color: var(--muted);
-    width: 38px; height: 38px;
-    border-radius: 7px;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    flex-shrink:0;
-    transition: border-color .15s ease, color .15s ease, background .15s ease;
-  }
-  .icon-btn:hover{ border-color: var(--amber-dim); color: var(--text); }
-  .icon-btn.active{ border-color: var(--amber); color: var(--amber); background: rgba(255,176,32,0.08); }
-  .icon-btn svg{ width:17px; height:17px; }
-
-  /* zipper button */
-  .zip-btn{
-    position: relative;
-    appearance:none;
-    border:0;
-    cursor:pointer;
-    background: var(--amber);
-    color: #17130a;
-    font-family:'Space Grotesk', sans-serif;
-    font-weight: 600;
-    font-size: 14.5px;
-    padding: 11px 20px 11px 16px;
-    border-radius: 7px;
-    display:flex;
-    align-items:center;
-    gap: 9px;
-    transition: transform .12s ease, box-shadow .12s ease, background .15s ease;
-    box-shadow: 0 8px 18px -8px rgba(255,176,32,0.55);
-    white-space: nowrap;
-    overflow: hidden;
-  }
-  .zip-btn::before{
-    content:'';
-    position:absolute;
-    inset: 0;
-    background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.35) 48%, transparent 66%);
-    transform: translateX(-120%);
-    transition: transform .5s ease;
-  }
-  .zip-btn:hover::before{ transform: translateX(120%); }
-  .zip-btn:hover{ transform: translateY(-1px); }
-  .zip-btn:active{ transform: translateY(0); }
-  .zip-btn:disabled{
-    background: #3a3f4a;
-    color: var(--muted);
-    cursor: progress;
-    box-shadow: none;
-    transform:none;
-  }
-  .zip-btn:disabled::before{ display:none; }
-  .zip-btn svg{ width:16px; height:16px; flex-shrink:0; position:relative; }
-  .zip-btn span, .zip-btn{ position: relative; }
-
-  /* right pane: pipeline / output */
-  .pipeline{ flex:1; padding: 18px 16px; font-family:'JetBrains Mono', monospace; font-size: 13.5px; }
-  .stage{
-    display:flex;
-    align-items:flex-start;
-    gap: 12px;
-    padding: 10px 0;
-    color: #565c67;
-    border-bottom: 1px dashed rgba(255,255,255,0.05);
-    transition: color .2s ease;
-  }
-  .stage:last-child{ border-bottom:0; }
-  .stage-num{
-    width: 20px; height:20px;
-    border-radius:50%;
-    border: 1px solid #333944;
-    display:flex; align-items:center; justify-content:center;
-    font-size: 10.5px;
-    flex-shrink:0;
-    margin-top: 1px;
-    transition: all .2s ease;
-  }
-  .stage.active{ color: var(--text); }
-  .stage.active .stage-num{ border-color: var(--amber); color: var(--amber); }
-  .stage.done{ color: var(--muted); }
-  .stage.done .stage-num{ background: var(--teal); border-color: var(--teal); color:#0d1a17; }
-  .stage-text small{ display:block; color: #565c67; font-size: 11.5px; margin-top:2px; }
-
-  .status-line{
-    font-size: 12px;
-    color: var(--muted);
-    padding-top: 8px;
-    min-height: 18px;
-  }
-  .status-line.error{ color: var(--error); }
-
-  /* zipper progress track — signature element */
-  .zipper-track{
-    position: relative;
-    height: 22px;
-    margin: 4px 16px 16px;
-    display:flex;
-    align-items:center;
-  }
-  .zipper-rail{
-    position:absolute;
-    left:0; right:0; top:50%;
-    height:2px;
-    background: var(--border);
-    transform: translateY(-50%);
-  }
-  .zipper-fill{
-    position:absolute;
-    left:0; top:50%;
-    height:2px;
-    background: var(--amber);
-    width:0%;
-    transform: translateY(-50%);
-    transition: width .4s ease;
-  }
-  .zipper-teeth{
-    position:absolute; inset:0;
-    display:flex;
-    align-items:center;
-    justify-content: space-between;
-    padding: 0 1px;
-  }
-  .zipper-teeth i{
-    width:0; height:0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 7px solid var(--border);
-    opacity: .55;
-    transition: border-top-color .3s ease, opacity .3s ease;
-  }
-  .zipper-teeth i.zipped{ border-top-color: var(--amber); opacity: 1; }
-  .zipper-pull{
-    position:absolute;
-    top: 50%;
-    left: 0%;
-    width: 16px; height: 16px;
-    background: var(--surface-2);
-    border: 2px solid var(--amber);
-    border-radius: 4px 4px 4px 0;
-    transform: translate(-50%,-50%) rotate(45deg);
-    transition: left .4s ease;
-  }
-
-  .output-area{
-    border-top: 1px solid var(--border);
-    padding: 16px;
-    display:none;
-    flex-direction:column;
-    gap: 10px;
-  }
-  .output-area.show{ display:flex; }
-  .chat-link{
-    display:flex;
-    align-items:center;
-    gap: 7px;
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--amber);
-    text-decoration:none;
-    width: fit-content;
-    transition: color .15s ease;
-  }
-  .chat-link svg{ width:14px; height:14px; flex-shrink:0; }
-  .chat-link svg:last-child{ transition: transform .15s ease; }
-  .chat-link:hover{ color: #ffd27a; }
-  .chat-link:hover svg:last-child{ transform: translateX(3px); }
-  .file-chip{
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12.5px;
-    color: var(--teal);
-    background: rgba(77,217,192,0.08);
-    border: 1px solid rgba(77,217,192,0.25);
-    padding: 8px 12px;
-    border-radius: 6px;
-    display:flex; align-items:center; gap:8px;
-  }
-  .download-btn{
-    appearance:none;
-    border: 1px solid var(--teal);
-    background: rgba(77,217,192,0.12);
-    color: var(--teal);
-    font-family:'Space Grotesk', sans-serif;
-    font-weight:600;
-    font-size: 14px;
-    padding: 11px 16px;
-    border-radius: 7px;
-    cursor:pointer;
-    display:flex; align-items:center; justify-content:center; gap:8px;
-    transition: background .15s ease;
-    text-decoration:none;
-  }
-  .download-btn:hover{ background: rgba(77,217,192,0.2); }
-
-  .hint{
-    display:flex; flex-wrap:wrap; gap:8px;
-    margin-top: 18px;
-  }
-  .hint button{
-    appearance:none;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    color: var(--muted);
-    font-family:'Inter', sans-serif;
-    font-size: 12.5px;
-    padding: 7px 12px;
-    border-radius: 999px;
-    cursor:pointer;
-    transition: border-color .15s ease, color .15s ease;
-  }
-  .hint button:hover{ border-color: var(--amber-dim); color: var(--text); }
-  .hint button:disabled{ opacity: .4; cursor: not-allowed; }
-
-  /* ---------- ZIPPER DIVIDER (signature, section break) ---------- */
-  .divider{
-    height: 34px;
-    margin: 90px 0 0;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    position: relative;
-  }
-  .divider svg{ width: 100%; max-width: 1180px; height: 34px; }
-
-  /* ---------- HOW IT WORKS ---------- */
-  .how{ padding: 50px 0 90px; }
-  .how h2{
-    font-family:'Space Grotesk', sans-serif;
-    font-size: 28px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    margin: 0 0 8px;
-  }
-  .how .sub{ margin-bottom: 46px; }
-
-  .steps{
-    display:grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1px;
-    background: var(--border);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow:hidden;
-  }
-  @media (max-width: 760px){ .steps{ grid-template-columns: 1fr; } }
-  .step{
-    background: var(--surface);
-    padding: 28px 24px;
-    transition: background .18s ease, transform .18s ease;
-  }
-  .step:hover{
-    background: var(--surface-2);
-    transform: translateY(-3px);
-  }
-  .step-num{
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12px;
-    color: var(--amber);
-    margin-bottom: 14px;
-  }
-  .step h3{
-    font-family:'Space Grotesk', sans-serif;
-    font-size: 17px;
-    margin: 0 0 8px;
-  }
-  .step p{
-    font-size: 14px;
-    color: var(--muted);
-    line-height: 1.6;
-    margin:0;
-  }
-
-  footer{
-    border-top: 1px solid var(--border);
-    padding: 26px 0 40px;
-  }
-  footer .wrap{
-    display:flex;
-    justify-content: space-between;
-    align-items:center;
-    gap: 16px;
-    font-size: 12.5px;
-    color: var(--muted);
-    font-family:'JetBrains Mono', monospace;
-  }
-  .gh-link{
-    display:flex;
-    align-items:center;
-    gap: 7px;
-    color: var(--muted);
-    text-decoration:none;
-    transition: color .15s ease;
-  }
-  .gh-link:hover{ color: var(--amber); }
-  @media (max-width: 560px){ footer .wrap{ flex-direction:column; gap:8px; text-align:center; } }
-
-  @media (prefers-reduced-motion: reduce){
-    *{ transition: none !important; scroll-behavior: auto !important; animation: none !important; }
-    .reveal{ opacity: 1; transform: none; }
-  }
-
-  /* ================================================================
-     Chat-with-code view — additions/overrides merged in from the
-     former chat.html (only the rules not already covered above)
-     ================================================================ */
-
-  .pane-title.status-deploying{ color: var(--amber); }
-  .pane-title.status-ready{ color: var(--teal); }
-  .pane-title.status-error{ color: var(--error); }
-
-  /* deploy strip */
-  .deploy-strip{
-    display:none;
-    align-items:center;
-    gap: 10px;
-    padding: 10px 16px;
-    background: rgba(255,176,32,0.06);
-    border-bottom: 1px solid var(--border);
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12.5px;
-    color: var(--amber);
-  }
-  .deploy-strip.show{ display:flex; }
-  .deploy-dot{
-    width: 8px; height: 8px;
-    border-radius: 50%;
-    background: var(--amber);
-    box-shadow: 0 0 0 3px rgba(255,176,32,0.18);
-    animation: pulse 1.1s ease-in-out infinite;
-    flex-shrink:0;
-  }
-  @keyframes pulse{
-    0%,100%{ opacity: 1; transform: scale(1); }
-    50%{ opacity: .45; transform: scale(0.75); }
-  }
-
-  .chat-messages{
-    flex:1;
-    padding: 22px;
-    overflow-y:auto;
-    max-height: 480px;
-    min-height: 320px;
-    display:flex;
-    flex-direction:column;
-    gap: 16px;
-  }
-  .msg{ display:flex; gap: 11px; max-width: 80%; }
-  .msg-assistant{ align-self:flex-start; }
-  .msg-user{ align-self:flex-end; flex-direction:row-reverse; }
-  .msg-avatar{
-    width: 26px; height:26px;
-    border-radius: 6px;
-    flex-shrink:0;
-    display:flex; align-items:center; justify-content:center;
-    font-family:'JetBrains Mono', monospace;
-    font-size: 10.5px;
-    font-weight:600;
-    margin-top: 2px;
-  }
-  .msg-assistant .msg-avatar{ background: rgba(255,176,32,0.12); border:1px solid rgba(255,176,32,0.3); color: var(--amber); }
-  .msg-user .msg-avatar{ background: rgba(77,217,192,0.12); border:1px solid rgba(77,217,192,0.3); color: var(--teal); }
-  .msg-bubble{
-    font-size: 14px;
-    line-height: 1.65;
-    padding: 11px 14px;
-    border-radius: 10px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    color: var(--text);
-    white-space: pre-wrap;
-  }
-  .msg-user .msg-bubble{ background: rgba(77,217,192,0.06); border-color: rgba(77,217,192,0.22); }
-  .msg-bubble.pending{ color: var(--muted); font-family:'JetBrains Mono', monospace; font-size: 13px; }
-  .msg-bubble.error{ color: var(--error); border-color: rgba(255,107,94,0.3); background: rgba(255,107,94,0.06); }
-
-  /* editor-style input, matching prompt.txt on the console page */
-  .chat-input-wrap{ border-top: 1px solid var(--border); }
-  .chat-input-wrap .gutter{
-    padding: 16px 12px;
-  }
-  #chatInput{
-    flex:1;
-    resize: none;
-    border:0;
-    outline:0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    padding: 16px;
-    min-height: 60px;
-    max-height: 160px;
-  }
-  #chatInput::placeholder{ color: #4a5058; }
-  #chatInput:disabled{ opacity: .5; cursor: not-allowed; }
-
-  .zip-btn:disabled{
-    cursor: not-allowed;
-  }
-
-  /* ---------- project bar ---------- */
-  .project-bar{
-    display:flex;
-    align-items:center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-    margin-bottom: 28px;
-  }
-  .project-bar-left, .project-bar-right{
-    display:flex;
-    align-items:center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .pill{
-    display:flex;
-    align-items:center;
-    gap: 8px;
-    font-family:'JetBrains Mono', monospace;
-    font-size: 12.5px;
-    text-decoration:none;
-    padding: 8px 13px;
-    border-radius: 7px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--muted);
-    cursor:pointer;
-    transition: border-color .15s ease, color .15s ease;
-  }
-  .pill:hover{ border-color: var(--amber-dim); color: var(--text); }
-  .pill svg{ width:14px; height:14px; flex-shrink:0; }
-  .pill.accent{
-    color: var(--teal);
-    background: rgba(77,217,192,0.08);
-    border-color: rgba(77,217,192,0.25);
-  }
-  .pill.accent:hover{ border-color: var(--teal); color: var(--teal); }
-  .pill.warn{
-    color: var(--amber);
-    background: rgba(255,176,32,0.08);
-    border-color: rgba(255,176,32,0.28);
-  }
-
-  /* ---------- empty state (no project loaded) ---------- */
-  .empty-state{
-    display:none;
-    flex-direction:column;
-    align-items:flex-start;
-    gap: 14px;
-    padding: 46px 32px;
-  }
-  .empty-state.show{ display:flex; }
-  .empty-state svg{ color: var(--muted); }
-  .empty-state h3{
-    font-family:'Space Grotesk', sans-serif;
-    font-size: 19px;
-    margin: 0;
-  }
-  .empty-state p{
-    font-size: 14px;
-    color: var(--muted);
-    line-height: 1.6;
-    margin: 0;
-    max-width: 440px;
-  }
-  .empty-state .nav-cta{ margin-top: 6px; }
-
-  /* ================================================================
-     OVERCLOCK — atmosphere + signature effects (cyber mode only)
-     ================================================================ */
-
-  html[data-theme="cyber"] body{
-    background-image:
-      radial-gradient(circle at 12% -10%, rgba(255,62,207,0.10), transparent 42%),
-      radial-gradient(circle at 88% 8%, rgba(47,228,255,0.10), transparent 42%);
-  }
-
-  /* circuit grid, fixed behind all content */
-  .grid-fx{
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    display: none;
-  }
-  html[data-theme="cyber"] .grid-fx{
-    display: block;
-    background-image:
-      linear-gradient(rgba(47,228,255,0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(47,228,255,0.05) 1px, transparent 1px);
-    background-size: 44px 44px;
-    -webkit-mask-image: radial-gradient(ellipse 70% 55% at 50% 0%, black 0%, transparent 72%);
-            mask-image: radial-gradient(ellipse 70% 55% at 50% 0%, black 0%, transparent 72%);
-  }
-  html[data-theme="cyber"] .grid-fx::after{
-    content:'';
-    position: absolute;
-    left: 0; right: 0;
-    height: 160px;
-    background: linear-gradient(180deg, transparent, rgba(47,228,255,0.05) 45%, transparent);
-    animation: scanSweep 8s linear infinite;
-  }
-  @keyframes scanSweep{
-    0%{ top: -160px; }
-    100%{ top: 100vh; }
-  }
-
-  html[data-theme="cyber"] header{
-    background: rgba(6,7,15,0.72);
-    border-bottom-color: rgba(47,228,255,0.18);
-  }
-
-  html[data-theme="cyber"] .brand svg{
-    filter: drop-shadow(0 0 7px rgba(255,62,207,0.65));
-  }
-  html[data-theme="cyber"] .brand svg rect,
-  html[data-theme="cyber"] .brand svg path{
-    stroke: #ff3ecf;
-  }
-
-  /* holographic headline — the one bold move, kept to a single element */
-  html[data-theme="cyber"] h1 .accent{
-    background: linear-gradient(100deg, var(--teal), #ffffff 45%, var(--amber) 65%, var(--teal));
-    background-size: 220% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: holoSheen 5s ease-in-out infinite;
-  }
-  @keyframes holoSheen{
-    0%, 100%{ background-position: 0% 50%; }
-    50%{ background-position: 100% 50%; }
-  }
-
-  html[data-theme="cyber"] .eyebrow::before{
-    box-shadow: 0 0 0 3px rgba(47,228,255,0.22), 0 0 10px rgba(47,228,255,0.6);
-  }
-
-  /* the power seam — console border now glows and slowly breathes.
-     NOTE: combined with the .reveal entrance animation (fadeUp) here,
-     rather than overriding it, since the `animation` shorthand resets
-     every sub-property — replacing it outright left opacity stuck at 0. */
-  html[data-theme="cyber"] .console-frame{
-    background: linear-gradient(135deg, var(--teal), var(--amber) 50%, var(--teal));
-    background-size: 200% 200%;
-    box-shadow:
-      0 0 0 1px rgba(47,228,255,0.1),
-      0 0 34px -4px rgba(47,228,255,0.45),
-      0 0 60px -10px rgba(255,62,207,0.35),
-      0 40px 90px -35px rgba(0,0,0,0.9);
-    animation:
-      fadeUp .6s cubic-bezier(.2,.7,.3,1) .28s forwards,
-      seamFlow 6s ease-in-out .9s infinite;
-  }
-  @keyframes seamFlow{
-    0%, 100%{ background-position: 0% 50%; filter: brightness(1); }
-    50%{ background-position: 100% 50%; filter: brightness(1.3); }
-  }
-
-  html[data-theme="cyber"] .pane-head,
-  html[data-theme="cyber"] .pane-foot{
-    background: linear-gradient(180deg, rgba(47,228,255,0.05), transparent);
-  }
-
-  /* zipper track becomes the literal "power seam" once teeth are engaged */
-  html[data-theme="cyber"] .zipper-fill{
-    background: linear-gradient(90deg, var(--teal), var(--amber));
-    box-shadow: 0 0 10px rgba(47,228,255,0.7);
-  }
-  html[data-theme="cyber"] .zipper-teeth i.zipped{
-    filter: drop-shadow(0 0 4px rgba(255,62,207,0.8));
-  }
-  html[data-theme="cyber"] .zipper-pull{
-    box-shadow: 0 0 10px rgba(255,62,207,0.75);
-  }
-
-  html[data-theme="cyber"] .zip-btn{
-    box-shadow: 0 0 22px -4px rgba(255,62,207,0.75);
-  }
-  html[data-theme="cyber"] .download-btn{
-    box-shadow: 0 0 18px -6px rgba(47,228,255,0.6);
-  }
-
-  html[data-theme="cyber"] ::selection{
-    background: var(--amber);
-    color: #06070f;
-  }
-
-  html[data-theme="cyber"] ::-webkit-scrollbar{ width: 10px; height: 10px; }
-  html[data-theme="cyber"] ::-webkit-scrollbar-track{ background: var(--surface); }
-  html[data-theme="cyber"] ::-webkit-scrollbar-thumb{
-    background: linear-gradient(var(--teal), var(--amber));
-    border-radius: 6px;
-  }
-
-  @media (prefers-reduced-motion: reduce){
-    html[data-theme="cyber"] .grid-fx::after,
-    html[data-theme="cyber"] h1 .accent,
-    html[data-theme="cyber"] .console-frame{
-      animation: none !important;
-    }
-  }
-
-</style>
+    /* landing extras */
+    .gradient-text { background: linear-gradient(100deg, #5300B7 0%, #B81059 55%, #A13100 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .dark .gradient-text { background: linear-gradient(100deg, #D3BBFF 0%, #FFB1C3 55%, #FFB59D 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
+    .reveal.in { opacity: 1; transform: none; }
+    @keyframes floaty { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+    .floaty { animation: floaty 6s ease-in-out infinite; }
+    @keyframes caret { 50% { opacity: 0; } }
+    .caret { display:inline-block; width:2px; height:1em; background: currentColor; margin-left:2px; vertical-align:-2px; animation: caret 1s steps(1) infinite; }
+    @keyframes fillbar { from { width: 0; } to { width: var(--w); } }
+    .fillbar { animation: fillbar 2.2s ease-out both; }
+    @media (prefers-reduced-motion: reduce) { .reveal { opacity:1; transform:none; transition:none; } .floaty, .caret, .fillbar { animation: none; } html { scroll-behavior: auto; } }
+  </style>
 </head>
-<body>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased">
 
-<div class="grid-fx" aria-hidden="true"></div>
-
-<div class="announce" id="announce">
-  <div class="wrap">
-    <span><strong>New</strong> — attach a reference image to match your layout & colors, then chat with the generated project right after it's built.</span>
-    <button class="close-announce" id="closeAnnounce" aria-label="Dismiss announcement">×</button>
+  <!-- Shared ambient background -->
+  <div aria-hidden="true" class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+    <div class="absolute -top-24 left-[12%] w-[520px] h-[520px] rounded-full bg-light-primary-container/25 dark:bg-dark-primary-container/35 blur-3xl"></div>
+    <div class="absolute top-1/3 right-[10%] w-[460px] h-[460px] rounded-full bg-light-secondary-container/25 dark:bg-dark-secondary-container/30 blur-3xl"></div>
+    <div class="absolute -bottom-20 left-[38%] w-[440px] h-[440px] rounded-full bg-light-tertiary-container/20 dark:bg-dark-tertiary-container/25 blur-3xl"></div>
   </div>
-</div>
 
-<header>
-  <nav class="wrap">
-    <a href="#" class="brand" data-view="console">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-        <rect x="4" y="3" width="16" height="18" rx="2" stroke="#ffb020" stroke-width="1.6"/>
-        <path d="M11 3v18M11 6h2M11 9h-2M11 12h2M11 15h-2" stroke="#ffb020" stroke-width="1.6" stroke-linecap="round"/>
-      </svg>
-      <span class="brand-name">ziporg<span class="dot">.ai</span></span>
-      <span class="version-pill">V3.0</span>
-    </a>
-    <div class="nav-links">
-      <a href="#" data-view="console" class="nav-link-item">Console</a>
-      <a href="#how" data-view="console" data-scroll="how">How it works</a>
-      <a href="#" data-view="chat" class="nav-link-item">Chat with code</a>
-    </div>
-    <div style="display:flex; align-items:center; gap:10px;">
-      <button class="nav-cta theme-toggle" id="themeToggle" type="button" title="Cycle dark / light / overclock mode" aria-label="Cycle dark / light / overclock mode">
-        <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" style="display:none;"><circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v2.4M12 19.1v2.4M4.5 12H2.1M21.9 12h-2.4M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <svg id="themeIconBolt" viewBox="0 0 24 24" fill="none" style="display:none;"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-      <button class="nav-cta" id="endSessionBtn" type="button" style="border-color:rgba(255,107,94,0.35); color:var(--error); cursor:pointer;" title="Clear the current project, chat, and prompt to start fresh">↺ end session</button>
-    </div>
-  </nav>
-</header>
+  <!-- =====================================================================
+       LANDING PAGE
+       ===================================================================== -->
+  <div id="view-landing" class="relative min-h-screen flex flex-col overflow-x-hidden">
 
-<main>
-  <div id="viewConsole">
+    <!-- Landing nav -->
+    <header class="sticky top-0 z-30 py-2.5 px-gutter-lg bg-light-surface-container-lowest/55 dark:bg-dark-surface/55 apple-glass-subtle border-b border-light-surface-container-lowest/80 dark:border-dark-on-surface/15">
+      <div class="max-w-6xl mx-auto flex items-center justify-between gap-gutter-md">
+        <a href="#top" class="inline-flex items-center gap-2 shrink-0">
+          <span class="w-8 h-8 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary inline-flex items-center justify-center shadow-sm">
+            <span class="material-symbols-outlined text-[18px]">deployed_code</span>
+          </span>
+          <span class="font-display text-title-lg">Genesis</span>
+        </a>
+        <nav class="hidden md:flex items-center gap-1 font-body text-label-lg text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-label="Sections">
+          <a href="#how" class="px-3 py-1.5 rounded-full hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container/70 dark:hover:bg-dark-surface-container-high/70 transition-colors">How it works</a>
+          <a href="#features" class="px-3 py-1.5 rounded-full hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container/70 dark:hover:bg-dark-surface-container-high/70 transition-colors">Features</a>
+          <a href="#examples" class="px-3 py-1.5 rounded-full hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container/70 dark:hover:bg-dark-surface-container-high/70 transition-colors">Examples</a>
+          <a href="#faq" class="px-3 py-1.5 rounded-full hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container/70 dark:hover:bg-dark-surface-container-high/70 transition-colors">FAQ</a>
+        </nav>
+        <div class="flex items-center gap-gutter-sm">
+          <button type="button" onclick="toggleTheme()" aria-label="Toggle theme" class="inline-flex items-center justify-center w-9 h-9 rounded-full border border-light-outline-variant/60 dark:border-dark-outline-variant/50 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/70 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors">
+            <span class="material-symbols-outlined text-[18px] theme-icon">dark_mode</span>
+          </button>
+          <button type="button" onclick="showView('app')" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors shadow-sm whitespace-nowrap">
+            <span class="font-body text-label-lg">Try Genesis</span>
+            <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+          </button>
+        </div>
+      </div>
+    </header>
 
-  <section class="hero" id="top">
-    <div class="wrap">
-      <div class="eyebrow reveal reveal-1">PROMPT&nbsp;→&nbsp;PROJECT&nbsp;→&nbsp;PROJECT.ZIP</div>
-      <h1 class="reveal reveal-2">Describe the app.<br>Download the <span class="accent">.zip</span>.</h1>
-      <p class="sub reveal reveal-3">Type what you want built, optionally attach a reference image. ziporg.ai plans it, writes every file, and zips the finished project so you can pull it straight into your editor — then chat with it to keep iterating.</p>
+    <main id="top" class="flex-1">
 
-      <div class="console-frame reveal reveal-4">
-      <div class="console">
-        <div class="console-pane pane-left" id="paneLeft">
-          <div class="pane-head">
-            <span class="pane-title"><span class="traffic"><span></span><span></span><span></span></span>prompt.txt</span>
-            <span class="pane-title" id="charCount">0 chars</span>
-          </div>
-
-          <div class="editor">
-            <div class="gutter">1<br>2<br>3<br>4<br>5<br>6<br>7<br>8</div>
-            <textarea id="prompt" placeholder="e.g. A habit tracker with a React frontend and a FastAPI backend, daily streaks, and a SQLite database."></textarea>
-          </div>
-
-          <div class="attach-row" id="attachRow">
-            <div class="attach-chip">
-              <img id="attachThumb" src="" alt="" />
-              <span class="attach-name" id="attachName"></span>
-              <span class="attach-size" id="attachSize"></span>
-              <button class="attach-remove" id="attachRemove" type="button" aria-label="Remove reference image">×</button>
-            </div>
-          </div>
-
-          <div class="pane-foot">
-            <span class="char-count" id="charCountFoot">Ready when you are.</span>
-            <div class="foot-actions">
-              <input type="file" id="imageInput" accept="image/png,image/jpeg,image/webp" hidden />
-              <button class="icon-btn" id="attachBtn" type="button" aria-label="Attach reference image" title="Attach a reference image">
-                <svg viewBox="0 0 24 24" fill="none"><path d="M21.44 11.05l-8.49 8.49a5 5 0 01-7.07-7.07l8.49-8.49a3.5 3.5 0 014.95 4.95l-8.49 8.49a2 2 0 01-2.83-2.83l7.78-7.78" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <!-- Hero -->
+      <section class="px-gutter-lg pt-16 md:pt-24 pb-12">
+        <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+          <div class="lg:col-span-6 flex flex-col gap-gutter-lg">
+            <span class="self-start inline-flex items-center gap-2 px-3 py-1 rounded-full bg-light-surface-container-lowest/70 dark:bg-dark-surface-container/70 apple-glass-subtle border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span class="material-symbols-outlined text-[14px] text-light-secondary dark:text-dark-secondary">auto_awesome</span>
+              Prompt-to-website studio
+            </span>
+            <h1 class="font-display text-[40px] leading-[44px] md:text-display-xl font-bold tracking-tight">
+              Describe it.<br>Watch it <span class="gradient-text">come alive.</span>
+            </h1>
+            <p class="font-body text-body-lg text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-xl">
+              Genesis Studio turns a few plain sentences — or a rough sketch — into a complete, multi-file website. See it render live, inspect every line of source, and download it as a ready-to-deploy .zip.
+            </p>
+            <div class="flex flex-wrap items-center gap-gutter-md">
+              <button type="button" onclick="showView('app')" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors shadow-lg shadow-light-primary/25 whitespace-nowrap">
+                <span class="material-symbols-outlined text-[20px]">rocket_launch</span>
+                <span class="font-body text-label-lg">Try Genesis</span>
               </button>
-              <button class="zip-btn" id="generateBtn">
-                <svg viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l4-4m-4 4l-4-4M5 21h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                Generate app
-              </button>
+              <a href="#how" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full border border-light-outline-variant/70 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/60 apple-glass-subtle text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors whitespace-nowrap">
+                <span class="material-symbols-outlined text-[20px]">play_circle</span>
+                <span class="font-body text-label-lg">See how it works</span>
+              </a>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-2 font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <span class="inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary">check_circle</span>No setup</span>
+              <span class="inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary">check_circle</span>Real, editable code</span>
+              <span class="inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary">check_circle</span>One-click .zip export</span>
             </div>
           </div>
 
-          <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
-            <span>Drop image to attach as reference design</span>
+          <!-- Hero mock -->
+          <div class="lg:col-span-6 relative">
+            <div class="floaty rounded-xl bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 overflow-hidden">
+              <div class="px-4 py-2.5 border-b border-light-outline-variant/40 dark:border-dark-on-surface/10 bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-light-secondary-container"></span>
+                  <span class="w-2.5 h-2.5 rounded-full bg-light-tertiary-container/70"></span>
+                  <span class="w-2.5 h-2.5 rounded-full bg-light-primary-container/60"></span>
+                </div>
+                <span class="px-3 py-1 rounded-full bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-high/75 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">calm-meditation.preview</span>
+                <span class="w-12"></span>
+              </div>
+              <div class="p-5 flex flex-col gap-4">
+                <div class="rounded-md border border-light-outline-variant/60 dark:border-dark-outline-variant/50 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-low/70 p-3 font-body text-body-md min-h-[64px]">
+                  <span class="text-light-on-surface-variant dark:text-dark-on-surface-variant text-label-sm block mb-1">Your prompt</span>
+                  <span id="typed"></span><span class="caret"></span>
+                </div>
+                <div class="flex flex-col gap-2">
+                  <div class="flex items-center justify-between font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span>Design brief → Plan → Write files → Check &amp; fix</span><span class="font-mono">4 / 5</span></div>
+                  <div class="h-2 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high overflow-hidden"><div class="fillbar h-full rounded-full bg-gradient-to-r from-light-primary via-light-secondary to-light-tertiary-container" style="--w:82%; width:82%"></div></div>
+                </div>
+                <div class="rounded-lg bg-gradient-to-br from-light-primary-container/20 via-light-secondary-container/15 to-light-tertiary-container/15 dark:from-dark-primary-container/30 dark:via-dark-secondary-container/20 dark:to-dark-tertiary-container/20 border border-light-surface-container-lowest/80 dark:border-dark-on-surface/10 p-5 flex flex-col items-center text-center gap-3">
+                  <div class="w-16 h-16 rounded-full bg-light-primary/15 dark:bg-dark-primary/20 flex items-center justify-center"><div class="w-8 h-8 rounded-full bg-light-primary dark:bg-dark-primary floaty"></div></div>
+                  <p class="font-display text-headline-md">Breathe in. Breathe out.</p>
+                  <div class="grid grid-cols-3 gap-2 w-full">
+                    <div class="rounded-md bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-high/70 p-2 font-label text-label-sm">5 min</div>
+                    <div class="rounded-md bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-high/70 p-2 font-label text-label-sm">10 min</div>
+                    <div class="rounded-md bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-high/70 p-2 font-label text-label-sm">20 min</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="hidden sm:flex absolute -bottom-5 -left-4 items-center gap-2 px-3 py-2 rounded-full bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-high/80 apple-glass-subtle border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 font-mono text-mono-sm">
+              <span class="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary">folder_zip</span> 6 files · 18.4 KB
+            </div>
           </div>
         </div>
+      </section>
 
-        <div class="console-pane pane-right">
-          <div class="pane-head">
-            <span class="pane-title"><span class="traffic"><span></span><span></span><span></span></span>pipeline</span>
-            <span class="pane-title" id="pipelineState">idle</span>
-          </div>
-          <div class="pipeline">
-            <div class="stage" data-stage="0">
-              <div class="stage-num">1</div>
-              <div class="stage-text">Reading your prompt<small>Parsing intent, stack, and constraints</small></div>
-            </div>
-            <div class="stage" data-stage="1">
-              <div class="stage-num">2</div>
-              <div class="stage-text">Planning the structure<small>Choosing files, routes, and modules</small></div>
-            </div>
-            <div class="stage" data-stage="2">
-              <div class="stage-num">3</div>
-              <div class="stage-text">Writing the files<small>Generating source, config, and assets</small></div>
-            </div>
-            <div class="stage" data-stage="3">
-              <div class="stage-num">4</div>
-              <div class="stage-text">Packaging the project<small>Zipping everything into one archive</small></div>
-            </div>
-          </div>
+      <!-- Stats strip -->
+      <section class="px-gutter-lg py-6">
+        <div class="max-w-6xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-gutter-md reveal">
+          <div class="rounded-lg bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-4 text-center"><p class="font-display text-headline-lg">1 prompt</p><p class="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">is all you need</p></div>
+          <div class="rounded-lg bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-4 text-center"><p class="font-display text-headline-lg">Multi-file</p><p class="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">HTML, CSS &amp; JS output</p></div>
+          <div class="rounded-lg bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-4 text-center"><p class="font-display text-headline-lg">Live</p><p class="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">device-sized preview</p></div>
+          <div class="rounded-lg bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-4 text-center"><p class="font-display text-headline-lg">.zip</p><p class="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">ready to deploy</p></div>
+        </div>
+      </section>
 
-          <div class="zipper-track" aria-hidden="true">
-            <div class="zipper-rail"></div>
-            <div class="zipper-fill" id="zipperFill"></div>
-            <div class="zipper-teeth" id="zipperTeeth"></div>
-            <div class="zipper-pull" id="zipperPull"></div>
+      <!-- How it works -->
+      <section id="how" class="px-gutter-lg py-16 scroll-mt-20">
+        <div class="max-w-6xl mx-auto flex flex-col gap-gutter-xl">
+          <div class="text-center max-w-2xl mx-auto reveal">
+            <p class="font-label text-label-lg text-light-primary dark:text-dark-primary mb-2">How it works</p>
+            <h2 class="font-display text-headline-lg md:text-display-md">From idea to working site in three steps</h2>
+            <p class="mt-3 font-body text-body-lg text-light-on-surface-variant dark:text-dark-on-surface-variant">No templates to wrestle with. Genesis plans the design, writes the files, then checks its own work.</p>
           </div>
-
-          <div class="wrap" style="padding: 0 16px 14px; margin:0; max-width:none;">
-            <div class="status-line" id="statusLine">Waiting for a prompt.</div>
-          </div>
-
-          <div class="output-area" id="outputArea">
-            <a class="chat-link" id="openChatLink" href="#" data-view="chat">
-              <svg viewBox="0 0 24 24" fill="none"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              Chat with the created project
-              <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14m0 0l-6-6m6 6l-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </a>
-            <div class="file-chip" id="fileChip">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z" stroke="currentColor" stroke-width="1.6"/><path d="M13 2v7h7" stroke="currentColor" stroke-width="1.6"/></svg>
-              project.zip is ready
-            </div>
-            <a class="download-btn" id="downloadBtn" href="#" download="project.zip">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l4-4m-4 4l-4-4M5 21h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              Download project.zip
-            </a>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg">
+            <article class="reveal rounded-xl bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 p-6 flex flex-col gap-3">
+              <span class="w-11 h-11 rounded-full bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[24px]">edit_note</span></span>
+              <p class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">01</p>
+              <h3 class="font-display text-headline-md">Describe your app</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Write what you want in plain English. Optionally attach a sketch or screenshot as a visual reference.</p>
+            </article>
+            <article class="reveal rounded-xl bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 p-6 flex flex-col gap-3">
+              <span class="w-11 h-11 rounded-full bg-light-secondary/10 dark:bg-dark-secondary/15 text-light-secondary dark:text-dark-secondary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[24px]">auto_awesome</span></span>
+              <p class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">02</p>
+              <h3 class="font-display text-headline-md">Watch it build</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Follow a live build timeline — design brief, structure plan, file writing, and an automatic check-and-fix pass.</p>
+            </article>
+            <article class="reveal rounded-xl bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 p-6 flex flex-col gap-3">
+              <span class="w-11 h-11 rounded-full bg-light-tertiary-container/15 dark:bg-dark-tertiary/15 text-light-tertiary-container dark:text-dark-tertiary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[24px]">download</span></span>
+              <p class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">03</p>
+              <h3 class="font-display text-headline-md">Preview, refine, ship</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Test on desktop, tablet and mobile. Tweak the prompt to iterate, then download the whole project as a .zip.</p>
+            </article>
           </div>
         </div>
-      </div>
-      </div>
+      </section>
 
-      <div class="hint reveal reveal-5" id="consoleHints">
-        <button data-fill="A markdown-based note-taking app with tags, full-text search, and a dark mode toggle, built with vanilla JS.">Note-taking app</button>
-        <button data-fill="A REST API for a bookstore with CRUD endpoints for books and authors, built in FastAPI with SQLite.">Bookstore API</button>
-        <button data-fill="A single-page pomodoro timer with a settings panel for work/break lengths, using HTML, CSS and JS only.">Pomodoro timer</button>
-      </div>
-    </div>
-  </section>
+      <!-- Features -->
+      <section id="features" class="px-gutter-lg py-16 scroll-mt-20">
+        <div class="max-w-6xl mx-auto flex flex-col gap-gutter-xl">
+          <div class="text-center max-w-2xl mx-auto reveal">
+            <p class="font-label text-label-lg text-light-secondary dark:text-dark-secondary mb-2">Features</p>
+            <h2 class="font-display text-headline-lg md:text-display-md">Everything you need, in one workspace</h2>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
+            <div class="reveal rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-5 flex flex-col gap-2">
+              <span class="material-symbols-outlined text-[26px] text-light-primary dark:text-dark-primary">web</span>
+              <h3 class="font-display text-title-lg">Live preview</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Your site renders instantly in a sandboxed browser frame, with refresh and open-in-new-tab.</p>
+            </div>
+            <div class="reveal rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-5 flex flex-col gap-2">
+              <span class="material-symbols-outlined text-[26px] text-light-secondary dark:text-dark-secondary">devices</span>
+              <h3 class="font-display text-title-lg">Responsive testing</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Switch between desktop, tablet and mobile widths to check every breakpoint.</p>
+            </div>
+            <div class="reveal rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-5 flex flex-col gap-2">
+              <span class="material-symbols-outlined text-[26px] text-light-tertiary-container dark:text-dark-tertiary">account_tree</span>
+              <h3 class="font-display text-title-lg">Source explorer</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Browse the file tree with syntax highlighting, line counts and one-click copy.</p>
+            </div>
+            <div class="reveal rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-5 flex flex-col gap-2">
+              <span class="material-symbols-outlined text-[26px] text-light-primary dark:text-dark-primary">add_photo_alternate</span>
+              <h3 class="font-display text-title-lg">Sketch to site</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Attach a wireframe, screenshot or mood image and Genesis uses it as visual guidance.</p>
+            </div>
+            <div class="reveal rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-5 flex flex-col gap-2">
+              <span class="material-symbols-outlined text-[26px] text-light-secondary dark:text-dark-secondary">build_circle</span>
+              <h3 class="font-display text-title-lg">Self-checking builds</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">A dedicated analyze-and-fix stage catches broken links and errors before you see the result.</p>
+            </div>
+            <div class="reveal rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-5 flex flex-col gap-2">
+              <span class="material-symbols-outlined text-[26px] text-light-tertiary-container dark:text-dark-tertiary">folder_zip</span>
+              <h3 class="font-display text-title-lg">One-click export</h3>
+              <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Download the full project as a .zip — plain HTML, CSS and JS you own and can host anywhere.</p>
+            </div>
+          </div>
+        </div>
+      </section>
 
-  <div class="divider" aria-hidden="true">
-    <svg viewBox="0 0 1180 34" preserveAspectRatio="none">
-      <line x1="0" y1="17" x2="1180" y2="17" stroke="#2a2f38" stroke-width="1"/>
-    </svg>
+      <!-- Examples -->
+      <section id="examples" class="px-gutter-lg py-16 scroll-mt-20">
+        <div class="max-w-6xl mx-auto flex flex-col gap-gutter-xl">
+          <div class="text-center max-w-2xl mx-auto reveal">
+            <p class="font-label text-label-lg text-light-tertiary-container dark:text-dark-tertiary mb-2">Start with an idea</p>
+            <h2 class="font-display text-headline-lg md:text-display-md">Not sure what to build? Try one of these</h2>
+            <p class="mt-3 font-body text-body-lg text-light-on-surface-variant dark:text-dark-on-surface-variant">Click a prompt and it opens in the studio, ready to generate.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+            <button type="button" class="example reveal text-left rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 hover:border-light-primary dark:hover:border-dark-primary p-5 flex items-start gap-4 transition-colors" data-prompt="A calm meditation app landing page with a breathing animation, session cards, and a plan picker.">
+              <span class="w-10 h-10 shrink-0 rounded-full bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[22px]">self_improvement</span></span>
+              <span><span class="block font-display text-title-md">Meditation app</span><span class="block font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Breathing animation, session cards and a plan picker.</span></span>
+            </button>
+            <button type="button" class="example reveal text-left rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 hover:border-light-primary dark:hover:border-dark-primary p-5 flex items-start gap-4 transition-colors" data-prompt="A personal finance dashboard with a monthly budget tracker, spending-by-category chart, and a savings goals section.">
+              <span class="w-10 h-10 shrink-0 rounded-full bg-light-secondary/10 dark:bg-dark-secondary/15 text-light-secondary dark:text-dark-secondary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[22px]">account_balance_wallet</span></span>
+              <span><span class="block font-display text-title-md">Finance dashboard</span><span class="block font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Budget tracker, category chart and savings goals.</span></span>
+            </button>
+            <button type="button" class="example reveal text-left rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 hover:border-light-primary dark:hover:border-dark-primary p-5 flex items-start gap-4 transition-colors" data-prompt="A portfolio website for a photographer with a full-screen hero, filterable gallery grid, about section and contact form.">
+              <span class="w-10 h-10 shrink-0 rounded-full bg-light-tertiary-container/15 dark:bg-dark-tertiary/15 text-light-tertiary-container dark:text-dark-tertiary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[22px]">photo_camera</span></span>
+              <span><span class="block font-display text-title-md">Photographer portfolio</span><span class="block font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Full-screen hero, filterable gallery and contact form.</span></span>
+            </button>
+            <button type="button" class="example reveal text-left rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 hover:border-light-primary dark:hover:border-dark-primary p-5 flex items-start gap-4 transition-colors" data-prompt="A coffee shop website with a menu that has category tabs, an online ordering cart, opening hours and a location section.">
+              <span class="w-10 h-10 shrink-0 rounded-full bg-light-primary/10 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-[22px]">local_cafe</span></span>
+              <span><span class="block font-display text-title-md">Coffee shop site</span><span class="block font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Tabbed menu, order cart, hours and location.</span></span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section id="faq" class="px-gutter-lg py-16 scroll-mt-20">
+        <div class="max-w-3xl mx-auto flex flex-col gap-gutter-lg">
+          <div class="text-center reveal">
+            <p class="font-label text-label-lg text-light-primary dark:text-dark-primary mb-2">FAQ</p>
+            <h2 class="font-display text-headline-lg md:text-display-md">Good to know</h2>
+          </div>
+          <div class="flex flex-col gap-gutter-sm reveal">
+            <details class="group rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-4">
+              <summary class="flex items-center justify-between gap-3 cursor-pointer list-none font-display text-title-md">What does Genesis Studio produce?<span class="material-symbols-outlined text-[20px] transition-transform group-open:rotate-180">expand_more</span></summary>
+              <p class="mt-3 font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">A complete static website — HTML, CSS and JavaScript files, plus optional assets like a README — that runs in any browser without a build step.</p>
+            </details>
+            <details class="group rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-4">
+              <summary class="flex items-center justify-between gap-3 cursor-pointer list-none font-display text-title-md">Can I edit the result?<span class="material-symbols-outlined text-[20px] transition-transform group-open:rotate-180">expand_more</span></summary>
+              <p class="mt-3 font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Yes. Everything is plain, readable code. Refine by changing your prompt and hitting <em>Update bundle</em>, or download the .zip and edit it in your own editor.</p>
+            </details>
+            <details class="group rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-4">
+              <summary class="flex items-center justify-between gap-3 cursor-pointer list-none font-display text-title-md">Can I use a sketch instead of words?<span class="material-symbols-outlined text-[20px] transition-transform group-open:rotate-180">expand_more</span></summary>
+              <p class="mt-3 font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Attach a PNG, JPG or WebP (up to 8 MB) as a reference image alongside your prompt, and Genesis uses it to guide layout and style.</p>
+            </details>
+            <details class="group rounded-lg bg-light-surface-container-lowest/65 dark:bg-dark-surface-container/60 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 p-4">
+              <summary class="flex items-center justify-between gap-3 cursor-pointer list-none font-display text-title-md">Do I need to install anything?<span class="material-symbols-outlined text-[20px] transition-transform group-open:rotate-180">expand_more</span></summary>
+              <p class="mt-3 font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Nothing on the front end — just open this page. Generation runs through the Genesis backend, so make sure it is running and reachable (see the API setup note in the file).</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- Final CTA -->
+      <section class="px-gutter-lg py-16">
+        <div class="reveal max-w-5xl mx-auto rounded-xl bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 px-6 py-14 text-center flex flex-col items-center gap-gutter-md">
+          <h2 class="font-display text-headline-lg md:text-display-md max-w-2xl">Your next site is one sentence away.</h2>
+          <p class="font-body text-body-lg text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-xl">Open the studio, describe what you imagine, and let Genesis do the building.</p>
+          <button type="button" onclick="showView('app')" class="inline-flex items-center justify-center gap-2 px-7 py-3 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors shadow-lg shadow-light-primary/25">
+            <span class="material-symbols-outlined text-[20px]">rocket_launch</span>
+            <span class="font-body text-label-lg">Try Genesis</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="px-gutter-lg py-8 border-t border-light-outline-variant/40 dark:border-dark-outline-variant/40">
+      <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="inline-flex items-center gap-2"><span class="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary">deployed_code</span> Genesis Studio</span>
+        <span>Describe it. Watch it build.</span>
+        <button type="button" onclick="showView('app')" class="hover:text-light-on-surface dark:hover:text-dark-on-surface underline underline-offset-4">Open the studio</button>
+      </div>
+    </footer>
   </div>
 
-  <section class="how" id="how">
-    <div class="wrap">
-      <h2>Three stages, one archive.</h2>
-      <p class="sub">Every request runs the same pipeline under the hood — no dashboards, no project setup, no config to read first.</p>
-      <div class="steps">
-        <div class="step">
-          <div class="step-num">01 / prompt</div>
-          <h3>Say what you're building</h3>
-          <p>Plain language in, no schema or template required. Attach a reference image if you want the layout matched exactly.</p>
-        </div>
-        <div class="step">
-          <div class="step-num">02 / generate</div>
-          <h3>Files get written</h3>
-          <p>The pipeline plans a structure and writes real, runnable source files — not a single snippet, a whole project.</p>
-        </div>
-        <div class="step">
-          <div class="step-num">03 / zip</div>
-          <h3>One archive, one click</h3>
-          <p>Everything is packaged into project.zip. Unzip it, install dependencies, and run it locally.</p>
-        </div>
-      </div>
-    </div>
-  </section>
+  <!-- =====================================================================
+       DASHBOARD (the studio workspace)
+       ===================================================================== -->
+  <div id="view-app" class="hidden relative min-h-screen flex flex-col overflow-x-hidden">
 
-  </div>
-
-  <div id="viewChat" style="display:none;">
-
-  <section class="hero" id="chat-top">
-    <div class="wrap">
-      <div class="eyebrow reveal reveal-1">ZIP&nbsp;→&nbsp;DEPLOY&nbsp;→&nbsp;ASK</div>
-      <h1 class="reveal reveal-2">Chat with your <span class="accent">codebase</span>.</h1>
-      <p class="sub reveal reveal-3">Your generated project is loaded here so you can ask how it works, how to run it, or request changes — same pipeline, now in conversation.</p>
-
-      <div class="project-bar reveal reveal-4">
-        <div class="project-bar-left">
-          <span class="pill accent" id="projectPill">
-            <svg viewBox="0 0 24 24" fill="none"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z" stroke="currentColor" stroke-width="1.6"/><path d="M13 2v7h7" stroke="currentColor" stroke-width="1.6"/></svg>
-            <span id="projectPillText">No project loaded</span>
+    <!-- Header -->
+    <header class="sticky top-0 z-30 min-h-14 py-2 px-gutter-lg bg-light-surface-container-lowest/55 dark:bg-dark-surface/55 apple-glass-subtle border-b border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 flex flex-wrap items-center justify-between gap-gutter-sm">
+      <div class="flex flex-wrap items-center gap-gutter-sm min-w-0">
+        <a href="#" onclick="showView('landing'); return false;" title="Back to home" class="inline-flex items-center gap-2 shrink-0">
+          <span class="w-7 h-7 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary inline-flex items-center justify-center shadow-sm">
+            <span class="material-symbols-outlined text-[16px]">deployed_code</span>
+          </span>
+          <span class="font-display text-title-md">Genesis</span>
+        </a>
+        <span class="text-light-outline-variant dark:text-dark-outline-variant">/</span>
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <span id="projectName" class="font-mono text-mono-sm truncate max-w-[220px]">new-project</span>
+          <span id="projectVersion" class="px-2 py-0.5 rounded-full bg-light-surface-container/80 dark:bg-dark-surface-container-high/80 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">v1</span>
+          <span id="fileBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-light-tertiary-container dark:bg-dark-tertiary-container text-light-on-tertiary-container dark:text-dark-on-tertiary-container whitespace-nowrap">
+            <span class="w-1.5 h-1.5 rounded-full bg-light-tertiary dark:bg-dark-tertiary"></span>
+            <span id="fileBadgeText" class="font-body text-label-sm">No build yet</span>
           </span>
         </div>
-        <div class="project-bar-right">
-          <a class="pill" id="downloadPill" href="#" download="project.zip" style="display:none;">
-            <svg viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l4-4m-4 4l-4-4M5 21h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Download project.zip
-          </a>
-          <a class="pill" href="#" data-view="console">
-            <svg viewBox="0 0 24 24" fill="none"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Back to console
-          </a>
-        </div>
       </div>
 
-      <div class="console-frame reveal reveal-4">
-        <div class="chat-console">
-          <div class="pane-head">
-            <span class="pane-title"><span class="traffic"><span></span><span></span><span></span></span>chat</span>
-            <span class="pane-title" id="chatStatus">idle</span>
+      <div class="flex items-center gap-gutter-sm">
+        <button type="button" onclick="showView('landing')" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-light-outline-variant/60 dark:border-dark-outline-variant/50 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/70 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors">
+          <span class="material-symbols-outlined text-[16px]">home</span><span class="font-body text-label-sm">Home</span>
+        </button>
+
+        <button type="button" onclick="toggleTheme()" aria-label="Toggle theme" class="inline-flex items-center justify-center w-9 h-9 rounded-full border border-light-outline-variant/60 dark:border-dark-outline-variant/50 bg-light-surface-container-lowest/75 dark:bg-dark-surface-container/70 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors">
+          <span class="material-symbols-outlined text-[18px] theme-icon">dark_mode</span>
+        </button>
+
+        <div role="tablist" aria-label="Workspace views" class="inline-flex items-center gap-1 p-1 rounded-full bg-light-surface-container/70 dark:bg-dark-surface-container/70 border border-light-outline-variant/60 dark:border-dark-outline-variant/50">
+          <button role="tab" id="tab-preview" aria-selected="true" onclick="switchTab('preview')" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface shadow-sm transition-colors">
+            <span class="material-symbols-outlined text-[16px]">web</span><span class="font-body text-label-sm">Preview</span>
+          </button>
+          <button role="tab" id="tab-files" aria-selected="false" onclick="switchTab('files')" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors">
+            <span class="material-symbols-outlined text-[16px]">account_tree</span><span class="font-body text-label-sm">Files</span>
+          </button>
+        </div>
+
+        <button type="button" id="downloadBtn" onclick="downloadZip()" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors shadow-sm whitespace-nowrap disabled:opacity-50">
+          <span class="material-symbols-outlined text-[18px]">folder_zip</span>
+          <span class="font-body text-label-lg">Download .zip</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Workspace -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12">
+      <!-- Left: prompt + timeline -->
+      <aside class="col-span-1 lg:col-span-4 border-b lg:border-b-0 lg:border-r border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 bg-light-surface-container-lowest/40 dark:bg-dark-surface-container/35 apple-glass-subtle flex flex-col gap-gutter-md p-gutter-md lg:h-[calc(100vh-3.5rem)] lg:overflow-y-auto tree-scroll">
+        <!-- Prompt card -->
+        <div class="rounded-lg bg-light-surface-container-lowest/70 dark:bg-dark-surface-container/60 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Your prompt</span>
+            <button type="button" id="attachBtn" class="inline-flex items-center gap-1 px-2 py-1 rounded bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-high/75 border border-light-outline-variant/60 dark:border-dark-outline-variant/50 font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors">
+              <span class="material-symbols-outlined text-[14px]">add_photo_alternate</span><span>Image</span>
+            </button>
           </div>
 
-          <div class="deploy-strip" id="deployStrip">
-            <span class="deploy-dot"></span>
-            <span id="deployStripText">Deploying project.zip to a sandbox…</span>
-          </div>
+          <textarea id="workspacePrompt" rows="4" placeholder="e.g. A calm meditation app landing page with a breathing animation, session cards, and a plan picker." class="w-full resize-none rounded-md border border-light-outline-variant/60 dark:border-dark-outline-variant/50 bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-low/70 p-3 text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/60 dark:placeholder:text-dark-on-surface-variant/60 font-body text-body-md focus:border-light-primary dark:focus:border-dark-primary focus:ring-0 focus:outline-none"></textarea>
 
-          <div class="empty-state" id="emptyState">
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z" stroke="currentColor" stroke-width="1.4"/><path d="M13 2v7h7" stroke="currentColor" stroke-width="1.4"/><path d="M9 15l2 2 4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <h3>No project loaded yet</h3>
-            <p>Generate a project on the console first — once a build finishes, it's handed straight to this page so you can ask questions about it.</p>
-            <a class="nav-cta" href="#" data-view="console">Go to the console →</a>
-          </div>
-
-          <div class="chat-messages" id="chatMessages"></div>
-
-          <div class="chat-input-wrap" id="chatInputWrap" style="display:none;">
-            <div class="editor">
-              <div class="gutter">1<br>2</div>
-              <textarea id="chatInput" placeholder="e.g. How is the SQLite database initialized?" disabled></textarea>
+          <div id="imageRow" class="hidden items-center justify-between gap-3 p-2 rounded bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-high/70 border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15">
+            <div class="flex items-center gap-3 min-w-0">
+              <img id="imageThumb" alt="Reference" class="w-12 h-12 rounded-sm object-cover shrink-0">
+              <div class="flex flex-col min-w-0">
+                <span id="imageName" class="font-mono text-mono-sm truncate">reference.png</span>
+                <span class="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Reference image</span>
+              </div>
             </div>
-            <div class="pane-foot">
-              <span class="char-count" id="chatCharCount">Waiting for deployment…</span>
-              <button class="zip-btn" id="chatSendBtn" disabled>
-                <svg viewBox="0 0 24 24" fill="none"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                Send
+            <button type="button" id="imageRemove" aria-label="Remove image" class="p-1 rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface">
+              <span class="material-symbols-outlined text-[16px]">close</span>
+            </button>
+          </div>
+          <input type="file" id="imageInput" accept="image/png,image/jpeg,image/webp" class="hidden">
+
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <span id="charCount" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">0 chars</span>
+            <button type="button" id="generateBtn" onclick="generate()" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:bg-light-primary-container dark:hover:bg-dark-primary-container transition-colors shadow-sm whitespace-nowrap disabled:opacity-60">
+              <span id="generateIcon" class="material-symbols-outlined text-[18px]">auto_awesome</span>
+              <span id="generateLabel" class="font-body text-label-lg">Generate</span>
+            </button>
+          </div>
+          <p id="errorLine" class="hidden font-body text-label-sm text-light-error dark:text-dark-error"></p>
+        </div>
+
+        <!-- Build timeline -->
+        <div class="rounded-lg bg-light-surface-container-lowest/70 dark:bg-dark-surface-container/60 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span id="buildStatusIcon" class="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant">pending</span>
+              <span id="buildStatusText" class="font-body text-title-md">Waiting for a prompt</span>
+            </div>
+            <span id="buildElapsed" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">0.0s</span>
+          </div>
+          <div id="buildSteps" class="flex flex-col gap-2 pl-1 border-l border-light-outline-variant/60 dark:border-dark-outline-variant/50 ml-2 max-h-64 overflow-y-auto tree-scroll">
+            <div class="pl-3 font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Describe an app, then hit Generate.</div>
+          </div>
+          <div id="techChips" class="flex flex-wrap gap-2 pt-1"></div>
+        </div>
+
+        <!-- Quick refinements -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" class="preset px-3 py-1 rounded-full bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 hover:border-light-primary dark:hover:border-dark-primary font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant transition-colors" data-fill="Make it more colorful and playful, with rounded shapes and bold typography.">More playful</button>
+          <button type="button" class="preset px-3 py-1 rounded-full bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 hover:border-light-primary dark:hover:border-dark-primary font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant transition-colors" data-fill="Add a dark mode toggle and make the design feel premium and minimal.">Add dark mode</button>
+          <button type="button" class="preset px-3 py-1 rounded-full bg-light-surface-container-lowest/60 dark:bg-dark-surface-container/55 apple-glass-subtle border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 hover:border-light-primary dark:hover:border-dark-primary font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant transition-colors" data-fill="Add a hero section with a strong call to action and a features grid.">Add hero + features</button>
+        </div>
+      </aside>
+
+      <!-- Right: preview + files -->
+      <section class="col-span-1 lg:col-span-8 p-gutter-md lg:p-gutter-lg flex flex-col gap-gutter-md lg:h-[calc(100vh-3.5rem)]">
+        <!-- Preview -->
+        <div id="panel-preview" role="tabpanel" class="flex-1 flex flex-col min-h-[420px]">
+          <div class="flex-1 w-full rounded-xl bg-light-surface-container-lowest/55 dark:bg-dark-surface-container/50 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 overflow-hidden flex flex-col">
+            <div class="px-4 py-2.5 border-b border-light-outline-variant/40 dark:border-dark-on-surface/10 bg-light-surface-container-low/50 dark:bg-dark-surface-container/50 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant"></span>
+              </div>
+              <span id="previewUrl" class="px-3 py-1 rounded-full bg-light-surface-container-lowest/75 dark:bg-dark-surface-container-high/75 border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">localhost/preview</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="setDevice('desktop', this)" aria-label="Desktop" class="device-btn p-1.5 rounded-full text-light-on-surface dark:text-dark-on-surface bg-light-surface-container-lowest/80 dark:bg-dark-surface-container-high/80 border border-light-surface-container-lowest/80 dark:border-dark-on-surface/15"><span class="material-symbols-outlined text-[16px]">desktop_windows</span></button>
+                <button type="button" onclick="setDevice('tablet', this)" aria-label="Tablet" class="device-btn p-1.5 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface"><span class="material-symbols-outlined text-[16px]">tablet_mac</span></button>
+                <button type="button" onclick="setDevice('mobile', this)" aria-label="Mobile" class="device-btn p-1.5 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface"><span class="material-symbols-outlined text-[16px]">smartphone</span></button>
+                <button type="button" onclick="refreshPreview()" aria-label="Refresh" class="p-1.5 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface"><span class="material-symbols-outlined text-[18px]">refresh</span></button>
+                <button type="button" onclick="openPreview()" aria-label="Open in new tab" class="p-1.5 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface"><span class="material-symbols-outlined text-[18px]">open_in_new</span></button>
+              </div>
+            </div>
+
+            <div id="previewViewport" class="flex-1 w-full bg-light-surface-container-lowest/40 dark:bg-dark-surface-container-low/40 overflow-hidden transition-all duration-300">
+              <div id="previewEmpty" class="w-full h-full min-h-[380px] flex flex-col items-center justify-center gap-3 text-center px-6">
+                <span class="material-symbols-outlined text-[44px] text-light-primary dark:text-dark-primary">web_asset</span>
+                <p class="font-display text-headline-md">Your app will render here</p>
+                <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-sm">Write a prompt on the left (optionally attach a sketch) and hit Generate. The generated site appears live, alongside its source.</p>
+              </div>
+              <iframe id="previewFrame" class="hidden w-full h-full min-h-[380px] bg-white" title="Live preview" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-same-origin allow-popups-to-escape-sandbox"></iframe>
+            </div>
+          </div>
+        </div>
+
+        <!-- Files -->
+        <div id="panel-files" role="tabpanel" class="hidden flex-1 rounded-xl bg-light-surface-container-lowest/55 dark:bg-dark-surface-container/50 apple-glass border border-light-surface-container-lowest/85 dark:border-dark-on-surface/15 overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[420px]">
+          <div class="col-span-1 md:col-span-4 border-b md:border-b-0 md:border-r border-light-outline-variant/50 dark:border-dark-outline-variant/40 bg-light-surface-container-low/60 dark:bg-dark-surface-container/60 p-4 flex flex-col gap-1 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant overflow-y-auto tree-scroll">
+            <div class="flex items-center justify-between pb-2 mb-2 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/40">
+              <span class="font-body text-label-sm text-light-on-surface dark:text-dark-on-surface font-semibold">Archive contents</span>
+              <span id="treeCount" class="font-mono text-mono-sm tabular-nums">0 files</span>
+            </div>
+            <div id="fileTree" class="flex flex-col gap-1">
+              <div class="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">No files yet.</div>
+            </div>
+          </div>
+          <div class="col-span-1 md:col-span-8 p-5 flex flex-col gap-3 min-w-0">
+            <div class="flex items-center justify-between pb-3 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/40 gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span id="codeFilename" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface font-medium truncate">—</span>
+                <span id="codeMeta" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums whitespace-nowrap"></span>
+              </div>
+              <button type="button" onclick="copyCode()" class="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-light-outline-variant/60 dark:border-dark-outline-variant/50 bg-light-surface-container-low/80 dark:bg-dark-surface-container/80 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-body text-label-sm shrink-0">
+                <span class="material-symbols-outlined text-[14px]">content_copy</span><span id="copyLabel">Copy</span>
               </button>
             </div>
+            <div class="flex-1 min-h-0 overflow-auto code-scroll rounded-md">
+              <pre class="text-mono-sm leading-relaxed"><code id="codeContent" class="hljs rounded-md p-3 block text-[12.5px]">Select a file to view its source.</code></pre>
+            </div>
           </div>
         </div>
-      </div>
-
-      <div class="hint reveal reveal-4" id="hintRow" style="display:none;">
-        <button data-fill="What files were generated and what does each one do?">What's in this project?</button>
-        <button data-fill="How do I install dependencies and run this locally?">How do I run it?</button>
-        <button data-fill="Can you add error handling to the main entry point?">Add error handling</button>
-      </div>
-    </div>
-  </section>
-
+      </section>
+    </main>
   </div>
-</main>
 
-<footer>
-  <div class="wrap">
-    <span>ziporg.ai</span>
-    <span>prompt in, app out</span>
-    <a href="https://github.com/omprakash20071125-a11y" target="_blank" rel="noopener" class="gh-link">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.73.5.5 5.74.5 12.02c0 5.03 3.29 9.29 7.86 10.8.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.71 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.64 1.59.24 2.77.12 3.06.74.8 1.18 1.83 1.18 3.09 0 4.44-2.7 5.42-5.27 5.7.42.36.78 1.07.78 2.16 0 1.56-.01 2.82-.01 3.2 0 .3.2.66.79.55A10.53 10.53 0 0 0 23.5 12.02C23.5 5.74 18.27.5 12 .5Z"/></svg>
-      github.com/omprakash20071125-a11y
-    </a>
-  </div>
-</footer>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script>
+    /* =====================================================================
+       API setup
+       Point this at your deployed backend when hosting by setting
+       window.GENESIS_API_BASE = 'https://api.yourdomain.com' in a small
+       script tag placed before this one. Defaults to a local backend on port 8000.
+       ===================================================================== */
+    const API_BASE = window.GENESIS_API_BASE || 'http://127.0.0.1:8000';
 
-<script>
+    const $ = (id) => document.getElementById(id);
+    const promptEl = $('workspacePrompt');
+    const charCount = $('charCount');
+    const generateBtn = $('generateBtn');
+    const generateLabel = $('generateLabel');
+    const generateIcon = $('generateIcon');
+    const errorLine = $('errorLine');
 
-  const announce = document.getElementById('announce');
-  const closeAnnounce = document.getElementById('closeAnnounce');
-  closeAnnounce.addEventListener('click', () => announce.classList.add('hide'));
+    let files = [];
+    let previewHtml = '';
+    let projectName = 'new-project';
+    let activeFile = null;
+    let jobId = null;
+    let currentBlobUrl = null;
+    let isGenerating = false;
+    let selectedImage = null;
+    let selectedImageUrl = null;
+    let elapsedTimer = null;
+    let startTime = 0;
+    let hasBuild = false;
 
-  // ---------- theme toggle (dark / light / overclock) ----------
-  const themeToggle = document.getElementById('themeToggle');
-  const themeIconMoon = document.getElementById('themeIconMoon');
-  const themeIconSun = document.getElementById('themeIconSun');
-  const themeIconBolt = document.getElementById('themeIconBolt');
-  const THEME_ORDER = ['dark', 'light', 'cyber'];
-  const THEME_LABEL = { dark: 'dark', light: 'light', cyber: 'overclock' };
+    const LANG_MAP = { HTML: 'xml', CSS: 'css', JavaScript: 'javascript', JSON: 'json', Markdown: 'markdown', SVG: 'xml', Text: 'plaintext' };
+    const STAGE_LABELS = {
+      queued: 'Queued', designing: 'Design brief', planning: 'Plan structure',
+      generating: 'Write files', analyzing: 'Check & fix', packaging: 'Package',
+      done: 'Build complete', error: 'Failed',
+    };
 
-  function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    themeIconMoon.style.display = theme === 'dark' ? 'block' : 'none';
-    themeIconSun.style.display = theme === 'light' ? 'block' : 'none';
-    themeIconBolt.style.display = theme === 'cyber' ? 'block' : 'none';
-    themeToggle.title = 'Cycle theme (currently ' + THEME_LABEL[theme] + ')';
-    themeToggle.setAttribute('aria-label', themeToggle.title);
-    try { localStorage.setItem('ziporgTheme', theme); } catch (_) {}
-  }
-
-  let savedTheme = 'dark';
-  try {
-    const stored = localStorage.getItem('ziporgTheme');
-    if (stored && THEME_ORDER.includes(stored)) savedTheme = stored;
-  } catch (_) {}
-  applyTheme(savedTheme);
-
-  themeToggle.addEventListener('click', () => {
-    const current = document.documentElement.getAttribute('data-theme') || 'dark';
-    const nextIndex = (THEME_ORDER.indexOf(current) + 1) % THEME_ORDER.length;
-    applyTheme(THEME_ORDER[nextIndex]);
-  });
-
-  const promptEl = document.getElementById('prompt');
-  const charCount = document.getElementById('charCount');
-  const charCountFoot = document.getElementById('charCountFoot');
-  const generateBtn = document.getElementById('generateBtn');
-  const statusLine = document.getElementById('statusLine');
-  const pipelineState = document.getElementById('pipelineState');
-  const stages = Array.from(document.querySelectorAll('.stage'));
-  const zipperFill = document.getElementById('zipperFill');
-  const zipperTeeth = document.getElementById('zipperTeeth');
-  const zipperPull = document.getElementById('zipperPull');
-  const outputArea = document.getElementById('outputArea');
-  const downloadBtn = document.getElementById('downloadBtn');
-
-  const paneLeft = document.getElementById('paneLeft');
-  const dropOverlay = document.getElementById('dropOverlay');
-  const imageInput = document.getElementById('imageInput');
-  const attachBtn = document.getElementById('attachBtn');
-  const attachRow = document.getElementById('attachRow');
-  const attachThumb = document.getElementById('attachThumb');
-  const attachName = document.getElementById('attachName');
-  const attachSize = document.getElementById('attachSize');
-  const attachRemove = document.getElementById('attachRemove');
-
-  // change this to your deployed API base when you host the backend elsewhere
-  const API_BASE = "https://ziporgai-production-a73e.up.railway.app";
-  const GENERATE_URL = API_BASE + "/generate";
-  const STATUS_URL = (jobId) => API_BASE + "/generate/status/" + jobId;
-  const DOWNLOAD_URL = (jobId) => API_BASE + "/generate/download/" + jobId;
-
-  // how often to poll for job status
-  const POLL_INTERVAL_MS = 3000;
-  // FIX: this used to be a 10-minute hard cap, which killed the frontend
-  // (showing a fake "failed" state) while the backend job was still happily
-  // running — the pipeline's UI-review/patch loop (up to MAX_UI_REVIEW_RETRIES
-  // passes, each with its own screenshot capture + code-gen + LLM calls) can
-  // legitimately take longer than 10 minutes. This is now a generous outer
-  // safety net only, not a realistic expected duration — we keep polling
-  // /generate/status the whole time and only ever bail if the backend
-  // itself reports "error", or if this absolute ceiling is hit (meaning
-  // something is genuinely stuck, e.g. a crashed background task).
-  const POLL_TIMEOUT_MS = 60 * 60 * 1000; // 60 minutes absolute safety net
-
-  const MAX_IMAGE_MB = 8;
-  let selectedImage = null;
-  let selectedImageUrl = null;
-
-  // One thread_id per generated project. It's created right when the user
-  // hits "Generate", sent to /generate so the backend can name the zip after
-  // it, and reused for every /chat message about that project afterwards —
-  // the backend's LangGraph checkpointer uses it to keep that project's
-  // parsed files + conversation history in memory between messages.
-  function makeThreadId() {
-    return (crypto.randomUUID ? crypto.randomUUID() : 'thread-' + Date.now() + '-' + Math.random().toString(16).slice(2));
-  }
-
-  // build zipper teeth
-  const TOOTH_COUNT = 28;
-  for (let i = 0; i < TOOTH_COUNT; i++) {
-    const tooth = document.createElement('i');
-    zipperTeeth.appendChild(tooth);
-  }
-  const teeth = Array.from(zipperTeeth.children);
-
-  function setZipper(pct) {
-    zipperFill.style.width = pct + '%';
-    zipperPull.style.left = pct + '%';
-    const zippedCount = Math.round((pct / 100) * teeth.length);
-    teeth.forEach((t, i) => t.classList.toggle('zipped', i < zippedCount));
-  }
-  setZipper(0);
-
-  promptEl.addEventListener('input', () => {
-    const n = promptEl.value.length;
-    charCount.textContent = n + ' chars';
-    charCountFoot.textContent = n === 0 ? 'Ready when you are.' : n + ' characters typed';
-  });
-
-  document.querySelectorAll('#consoleHints button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      promptEl.value = btn.dataset.fill;
-      promptEl.dispatchEvent(new Event('input'));
-      promptEl.focus();
+    /* ---------- view routing (landing <-> dashboard) ---------- */
+    function showView(name, opts) {
+      const isApp = name === 'app';
+      $('view-landing').classList.toggle('hidden', isApp);
+      $('view-app').classList.toggle('hidden', !isApp);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      try {
+        const target = isApp ? '#dashboard' : (location.hash === '#dashboard' ? location.pathname + location.search : null);
+        if (isApp) history.replaceState(null, '', '#dashboard');
+        else if (target !== null) history.replaceState(null, '', target);
+      } catch (e) {}
+      if (isApp && !(opts && opts.noFocus)) setTimeout(() => promptEl.focus(), 60);
+    }
+    window.addEventListener('hashchange', () => {
+      if (location.hash === '#dashboard') showView('app', { noFocus: true });
     });
-  });
+    if (location.hash === '#dashboard') showView('app', { noFocus: true });
 
-  // ---------- reference image attachment ----------
-  function formatSize(bytes) {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-  }
-
-  function setImage(file) {
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      statusLine.classList.add('error');
-      statusLine.textContent = 'That file isn\'t an image — attach a PNG, JPG, or WEBP instead.';
-      return;
+    /* ---------- theme ---------- */
+    function syncThemeIcons() {
+      const isDark = document.documentElement.classList.contains('dark');
+      document.querySelectorAll('.theme-icon').forEach((i) => { i.textContent = isDark ? 'light_mode' : 'dark_mode'; });
     }
-    if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
-      statusLine.classList.add('error');
-      statusLine.textContent = 'Image is over ' + MAX_IMAGE_MB + 'MB — use a smaller file.';
-      return;
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      syncThemeIcons();
+      try { localStorage.setItem('genesis-theme', isDark ? 'dark' : 'light'); } catch (e) {}
     }
-
-    if (selectedImageUrl) URL.revokeObjectURL(selectedImageUrl);
-    selectedImage = file;
-    selectedImageUrl = URL.createObjectURL(file);
-
-    attachThumb.src = selectedImageUrl;
-    attachName.textContent = file.name;
-    attachSize.textContent = formatSize(file.size);
-    attachRow.classList.add('show');
-    attachBtn.classList.add('active');
-
-    statusLine.classList.remove('error');
-    statusLine.textContent = 'Reference image attached — layout and colors will be matched where possible.';
-  }
-
-  function clearImage() {
-    if (selectedImageUrl) URL.revokeObjectURL(selectedImageUrl);
-    selectedImage = null;
-    selectedImageUrl = null;
-    imageInput.value = '';
-    attachRow.classList.remove('show');
-    attachBtn.classList.remove('active');
-  }
-
-  attachBtn.addEventListener('click', () => imageInput.click());
-  imageInput.addEventListener('change', (e) => {
-    if (e.target.files && e.target.files[0]) setImage(e.target.files[0]);
-  });
-  attachRemove.addEventListener('click', clearImage);
-
-  let dragDepth = 0;
-  paneLeft.addEventListener('dragenter', (e) => {
-    e.preventDefault();
-    dragDepth++;
-    dropOverlay.classList.add('show');
-  });
-  paneLeft.addEventListener('dragover', (e) => e.preventDefault());
-  paneLeft.addEventListener('dragleave', () => {
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) dropOverlay.classList.remove('show');
-  });
-  paneLeft.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dragDepth = 0;
-    dropOverlay.classList.remove('show');
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) setImage(e.dataTransfer.files[0]);
-  });
-
-  // ---------- pipeline stages ----------
-  function setStage(index, state) {
-    // state: 'active' | 'done'
-    const el = stages[index];
-    if (!el) return;
-    if (state === 'active') {
-      el.classList.add('active');
-      el.classList.remove('done');
-    } else if (state === 'done') {
-      el.classList.remove('active');
-      el.classList.add('done');
-    }
-  }
-  function resetStages() {
-    stages.forEach(s => s.classList.remove('active', 'done'));
-    setZipper(0);
-    outputArea.classList.remove('show');
-  }
-
-  let progressTimer = null;
-  let pollTimer = null;
-  let currentDownloadUrl = null;
-
-  // ---------- hand-off to chat.html ----------
-  // Stores the generated archive (as a data URL) plus the prompt used, so the
-  // separate chat.html page can load it, "deploy" it, and answer questions.
-  // localStorage is used (rather than sessionStorage) so it survives opening
-  // chat.html in the same tab or a new one.
-  function blobToDataUrl(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  async function saveProjectForChat(blob, prompt, threadId) {
     try {
-      const dataUrl = await blobToDataUrl(blob);
-      const record = {
-        name: 'project.zip',
-        size: blob.size,
-        prompt: prompt,
-        dataUrl: dataUrl,
-        generatedAt: Date.now(),
-        threadId: threadId
-      };
-      localStorage.setItem('ziporgProject', JSON.stringify(record));
-    } catch (err) {
-      // Archive too large for localStorage or storage disabled. Leave any
-      // previously saved project alone rather than wiping it out — the
-      // chat link should keep working for the last build that did save.
-      console.warn('Could not persist project for chat.html:', err);
-    }
-  }
-
-  // Small helper: await a timeout, used between polls
-  function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
-  }
-
-  // ------------------------------------------------------------------
-  // generate() — split into short awaited calls plus a polling loop,
-  // instead of one single long-lived fetch. Each individual request (kick
-  // off the job / check its status / download the zip) returns in a
-  // second or two, so no proxy or browser timeout ever gets a chance to
-  // kill a multi-minute connection.
-  //
-  // FIX: the polling loop no longer bails after a fixed 10 minutes. It now
-  // keeps polling for as long as the backend reports status "running" —
-  // your pipeline's UI-review/patch loop can legitimately run well past
-  // 10 minutes, and the frontend was declaring a fake "failed" state while
-  // the backend was still actively working (confirmed in Railway logs:
-  // ui_review_done / patch_planner_done events firing well after the old
-  // timeout had already killed the frontend poll). POLL_TIMEOUT_MS is now
-  // only a very generous absolute safety net (60 min) for a genuinely stuck
-  // job, not an expected build duration. The status line also now shows a
-  // live "still working" heartbeat with elapsed time so it never looks
-  // frozen/dead during a long build.
-  // ------------------------------------------------------------------
-  async function generate() {
-    const prompt = promptEl.value.trim();
-    if (!prompt) {
-      statusLine.textContent = 'Write a prompt first — the pipeline needs something to build.';
-      statusLine.classList.add('error');
-      promptEl.focus();
-      return;
-    }
-
-    resetStages();
-    statusLine.classList.remove('error');
-    generateBtn.disabled = true;
-    pipelineState.textContent = 'running';
-    outputArea.classList.remove('show');
-
-    const stageMessages = [
-      'Reading your prompt…',
-      'Planning the structure…',
-      'Writing the files…',
-      'Packaging the project…'
-    ];
-
-    let stageIndex = 0;
-    setStage(0, 'active');
-    statusLine.textContent = stageMessages[0];
-    setZipper(6);
-
-    // advance through the visible stages while the job is in flight;
-    // hold on the last stage until the response actually arrives
-    progressTimer = setInterval(() => {
-      if (stageIndex < 3) {
-        setStage(stageIndex, 'done');
-        stageIndex += 1;
-        setStage(stageIndex, 'active');
-        statusLine.textContent = stageMessages[stageIndex];
-        setZipper(6 + stageIndex * 28);
+      const saved = localStorage.getItem('genesis-theme');
+      if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
       }
-    }, 1400);
+    } catch (e) {}
+    syncThemeIcons();
 
-    const threadId = makeThreadId();
-
-    try {
-      // ---- Step 1: kick off the job (fast — just enqueues work) ----
-      const formData = new FormData();
-      formData.append('thread_id', threadId);
-      formData.append('prompt', prompt);
-      if (selectedImage) formData.append('reference_image', selectedImage);
-
-      const startRes = await fetch(GENERATE_URL, {
-        method: 'POST',
-        body: formData
-      });
-
-      if (!startRes.ok) {
-        let detail = 'Request failed with status ' + startRes.status + '.';
-        try {
-          const errJson = await startRes.json();
-          if (errJson && errJson.detail) detail = errJson.detail;
-        } catch (_) {}
-        throw new Error(detail);
+    /* ---------- landing: typing demo, reveal-on-scroll, example prompts ---------- */
+    (function typingDemo() {
+      const el = $('typed');
+      if (!el) return;
+      const lines = [
+        'A calm meditation app with a breathing animation and session cards.',
+        'A photographer portfolio with a filterable gallery.',
+        'A coffee shop site with a tabbed menu and order cart.',
+        'A finance dashboard with budget charts and savings goals.',
+      ];
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = lines[0]; return; }
+      let li = 0, ci = 0, deleting = false;
+      function tick() {
+        const full = lines[li];
+        ci += deleting ? -1 : 1;
+        el.textContent = full.slice(0, ci);
+        let delay = deleting ? 18 : 42;
+        if (!deleting && ci === full.length) { deleting = true; delay = 1800; }
+        else if (deleting && ci === 0) { deleting = false; li = (li + 1) % lines.length; delay = 400; }
+        setTimeout(tick, delay);
       }
+      tick();
+    })();
 
-      const startData = await startRes.json();
-      const jobId = startData.job_id;
-      if (!jobId) throw new Error('No job_id returned by the server.');
+    (function revealOnScroll() {
+      const items = document.querySelectorAll('.reveal');
+      if (!('IntersectionObserver' in window)) { items.forEach((i) => i.classList.add('in')); return; }
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+      }, { threshold: 0.12 });
+      items.forEach((i) => io.observe(i));
+    })();
 
-      // ---- Step 2: poll status every few seconds until done/error ----
-      // (no more premature "taking too long" bail-out while status is
-      // still "running" — see FIX note above the function)
-      const deadline = Date.now() + POLL_TIMEOUT_MS;
-      const pollStart = Date.now();
-      let jobStatus = 'running';
-      let jobDetail = null;
-      let stageAnimationStopped = false;
-
-      while (jobStatus === 'running') {
-        if (Date.now() > deadline) {
-          throw new Error('Build has been running for over an hour — something is likely stuck. Please check the backend logs or try again.');
-        }
-        await sleep(POLL_INTERVAL_MS);
-
-        const statusRes = await fetch(STATUS_URL(jobId));
-        if (!statusRes.ok) {
-          throw new Error('Lost track of the build (status check failed with ' + statusRes.status + ').');
-        }
-        const statusData = await statusRes.json();
-        jobStatus = statusData.status;
-        jobDetail = statusData.detail;
-
-        // Once the fake 4-stage animation has run its course, replace it
-        // with an honest "still working" heartbeat so a long UI-review/
-        // patch pass never looks frozen or dead.
-        const elapsedMs = Date.now() - pollStart;
-        if (elapsedMs > 4 * 1400 && jobStatus === 'running') {
-          if (!stageAnimationStopped) {
-            clearInterval(progressTimer);
-            stageAnimationStopped = true;
-          }
-          const elapsedMin = Math.floor(elapsedMs / 60000);
-          statusLine.textContent = elapsedMin > 0
-            ? 'Still working… (' + elapsedMin + ' min elapsed) — complex builds with a review/patch pass can take a while.'
-            : 'Still working… complex builds with a review/patch pass can take a while.';
-        }
-      }
-
-      if (jobStatus === 'error') {
-        throw new Error(jobDetail || 'The build failed on the server.');
-      }
-
-      // ---- Step 3: job is done — fetch the finished zip (fast download) ----
-      const downloadRes = await fetch(DOWNLOAD_URL(jobId) + '?thread_id=' + encodeURIComponent(threadId));
-      if (!downloadRes.ok) {
-        throw new Error('Build finished but the file could not be downloaded (status ' + downloadRes.status + ').');
-      }
-
-      clearInterval(progressTimer);
-
-      const blob = await downloadRes.blob();
-      const url = URL.createObjectURL(blob);
-      currentDownloadUrl = url;
-
-      stages.forEach((_, i) => setStage(i, 'done'));
-      setZipper(100);
-      pipelineState.textContent = 'done';
-      statusLine.classList.remove('error');
-      statusLine.textContent = 'Build finished. Your project is ready to download.';
-
-      downloadBtn.href = url;
-      downloadBtn.setAttribute('download', 'project.zip');
-      outputArea.classList.add('show');
-
-      // hand the generated archive off to chat.html so it can be "deployed" there for Q&A
-      await saveProjectForChat(blob, prompt, threadId);
-
-    } catch (err) {
-      clearInterval(progressTimer);
-      pipelineState.textContent = 'failed';
-      statusLine.classList.add('error');
-      statusLine.textContent = 'Build failed: ' + err.message + ' — check the API endpoint and try again.';
-      const activeStage = stages.find(s => s.classList.contains('active'));
-      if (activeStage) { activeStage.classList.remove('active'); }
-    } finally {
-      generateBtn.disabled = false;
-    }
-  }
-
-  generateBtn.addEventListener('click', generate);
-  promptEl.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') generate();
-  });
-
-  downloadBtn.addEventListener('click', () => {
-    // downloading no longer resets the panel — the chat link, download
-    // button, and restored prompt all stay put so the user can keep
-    // moving between the console and chat.html without losing this build.
-  });
-
-  // ---------- restore last build on page load ----------
-  // if a project was already generated (and saved for chat.html), show its
-  // download/chat link again instead of forcing a fresh regenerate just to
-  // get back to the chat page.
-  function dataUrlToBlob(dataUrl) {
-    const [meta, base64] = dataUrl.split(',');
-    const mime = meta.match(/data:(.*);base64/)[1];
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return new Blob([bytes], { type: mime });
-  }
-
-  function restoreProjectFromStorage() {
-    let record = null;
-    try {
-      const raw = localStorage.getItem('ziporgProject');
-      if (raw) record = JSON.parse(raw);
-    } catch (_) {
-      record = null;
-    }
-    if (!record || !record.dataUrl) return;
-
-    try {
-      const blob = dataUrlToBlob(record.dataUrl);
-      const url = URL.createObjectURL(blob);
-      currentDownloadUrl = url;
-
-      downloadBtn.href = url;
-      downloadBtn.setAttribute('download', record.name || 'project.zip');
-      outputArea.classList.add('show');
-
-      stages.forEach((_, i) => setStage(i, 'done'));
-      setZipper(100);
-      pipelineState.textContent = 'done';
-      statusLine.classList.remove('error');
-      statusLine.textContent = 'Loaded your last build — download it again or jump back into the chat.';
-
-      if (record.prompt) {
-        promptEl.value = record.prompt;
+    document.querySelectorAll('.example').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        promptEl.value = btn.dataset.prompt || '';
         promptEl.dispatchEvent(new Event('input'));
-      }
-    } catch (err) {
-      console.warn('Could not restore previous project:', err);
-    }
-  }
-
-  restoreProjectFromStorage();
-
-  // ============================================================
-  // Chat-with-code logic (merged in from the former chat.html)
-  // ============================================================
-
-  const projectPillText = document.getElementById('projectPillText');
-  const downloadPill = document.getElementById('downloadPill');
-  const chatStatus = document.getElementById('chatStatus');
-  const deployStrip = document.getElementById('deployStrip');
-  const deployStripText = document.getElementById('deployStripText');
-  const emptyState = document.getElementById('emptyState');
-  const chatMessages = document.getElementById('chatMessages');
-  const chatInputWrap = document.getElementById('chatInputWrap');
-  const chatInput = document.getElementById('chatInput');
-  const chatSendBtn = document.getElementById('chatSendBtn');
-  const chatCharCount = document.getElementById('chatCharCount');
-  const hintRow = document.getElementById('hintRow');
-
-  // same backend as the console, /chat instead of /generate
-  const CHAT_API_URL = API_BASE + '/chat';
-
-  let project = null;
-  // Tracks whether this page load has already sent the zip for the current
-  // project's thread_id. The backend only needs project_zip_base64 on the
-  // FIRST /chat call for a thread_id — after that its checkpointer already
-  // has the parsed/chunked project cached, so resending the (large) base64
-  // zip on every message would just be wasted bandwidth.
-  let zipSentToChat = false;
-
-  function appendMessage(role, text) {
-    const msg = document.createElement('div');
-    msg.className = 'msg msg-' + role;
-    const bubble = document.createElement('div');
-    bubble.className = 'msg-bubble';
-    bubble.textContent = text;
-    const avatar = document.createElement('div');
-    avatar.className = 'msg-avatar';
-    avatar.textContent = role === 'user' ? 'YOU' : 'AI';
-    msg.appendChild(avatar);
-    msg.appendChild(bubble);
-    chatMessages.appendChild(msg);
-    chatMessages.scrollTop = chatMessages.scrollHeight;
-    return msg;
-  }
-
-  function setStatus(state, label) {
-    chatStatus.textContent = label;
-    chatStatus.classList.remove('status-deploying', 'status-ready', 'status-error');
-    if (state) chatStatus.classList.add('status-' + state);
-  }
-
-  function enableChat() {
-    chatInput.disabled = false;
-    chatSendBtn.disabled = false;
-    chatCharCount.textContent = 'Ready when you are.';
-    hintRow.style.display = 'flex';
-    chatInput.focus();
-  }
-
-  function loadProject() {
-    chatMessages.innerHTML = '';
-    chatInputWrap.style.display = 'none';
-    emptyState.classList.remove('show');
-    hintRow.style.display = 'none';
-    chatInput.value = '';
-    chatCharCount.textContent = 'Waiting for deployment…';
-    chatInput.disabled = true;
-    chatSendBtn.disabled = true;
-
-    let record = null;
-    try {
-      const raw = localStorage.getItem('ziporgProject');
-      if (raw) record = JSON.parse(raw);
-    } catch (_) {
-      record = null;
-    }
-
-    if (!record || !record.dataUrl) {
-      emptyState.classList.add('show');
-      setStatus(null, 'idle');
-      return;
-    }
-
-    // fall back for projects saved before thread_id existed
-    if (!record.threadId) record.threadId = makeThreadId();
-
-    project = record;
-    zipSentToChat = false;
-    emptyState.classList.remove('show');
-    chatInputWrap.style.display = 'block';
-
-    projectPillText.textContent = record.name + ' · ' + formatSize(record.size);
-
-    try {
-      const blob = dataUrlToBlob(record.dataUrl);
-      const url = URL.createObjectURL(blob);
-      downloadPill.href = url;
-      downloadPill.setAttribute('download', record.name);
-      downloadPill.style.display = 'flex';
-    } catch (_) {
-      // if the archive couldn't be rebuilt, just skip the download shortcut
-    }
-
-    // simulate deploying the archive to a sandbox before Q&A opens up
-    deployStrip.classList.add('show');
-    setStatus('deploying', 'deploying');
-    appendMessage('assistant', 'Loading ' + record.name + '…');
-
-    setTimeout(() => {
-      deployStrip.classList.remove('show');
-      setStatus('ready', 'ready');
-      chatMessages.innerHTML = '';
-      appendMessage('assistant', 'project.zip is deployed. Ask me anything about how it was built, how to run it, or what to change next.' + (record.prompt ? '\n\nOriginal prompt: "' + record.prompt + '"' : ''));
-      enableChat();
-    }, 1400);
-  }
-
-  async function sendChatMessage() {
-    const question = chatInput.value.trim();
-    if (!question || chatSendBtn.disabled) {
-      chatInput.focus();
-      return;
-    }
-
-    appendMessage('user', question);
-    chatInput.value = '';
-    chatCharCount.textContent = 'Ready when you are.';
-    chatSendBtn.disabled = true;
-    chatInput.disabled = true;
-    setStatus('deploying', 'thinking');
-
-    const pendingMsg = appendMessage('assistant', 'Thinking…');
-    pendingMsg.querySelector('.msg-bubble').classList.add('pending');
-
-    try {
-      if (!project || !project.threadId) {
-        throw new Error('No project is loaded — go back to the console and generate one first.');
-      }
-
-      const res = await fetch(CHAT_API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: question,
-          thread_id: project.threadId,
-          // only attach the (large) base64 zip on the first message for
-          // this thread_id — the backend caches it after that
-          project_zip_base64: zipSentToChat ? null : project.dataUrl
-        })
+        showView('app');
       });
+    });
 
-      if (!res.ok) {
-        let detail = 'Request failed with status ' + res.status + '.';
+    /* ---------- prompt + image ---------- */
+    promptEl.addEventListener('input', () => { charCount.textContent = promptEl.value.length + ' chars'; });
+    document.querySelectorAll('.preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        promptEl.value = btn.dataset.fill || '';
+        promptEl.dispatchEvent(new Event('input'));
+        promptEl.focus();
+      });
+    });
+
+    $('attachBtn').addEventListener('click', () => $('imageInput').click());
+    $('imageInput').addEventListener('change', (e) => { if (e.target.files[0]) setImage(e.target.files[0]); });
+    $('imageRemove').addEventListener('click', clearImage);
+
+    function setImage(file) {
+      if (!file.type.startsWith('image/')) { showError('That file is not an image.'); return; }
+      if (file.size > 8 * 1024 * 1024) { showError('Image is over 8MB.'); return; }
+      if (selectedImageUrl) URL.revokeObjectURL(selectedImageUrl);
+      selectedImage = file;
+      selectedImageUrl = URL.createObjectURL(file);
+      $('imageThumb').src = selectedImageUrl;
+      $('imageName').textContent = file.name;
+      $('imageRow').classList.remove('hidden');
+      $('imageRow').classList.add('flex');
+      hideError();
+    }
+    function clearImage() {
+      if (selectedImageUrl) URL.revokeObjectURL(selectedImageUrl);
+      selectedImage = null; selectedImageUrl = null;
+      $('imageInput').value = '';
+      $('imageRow').classList.add('hidden');
+      $('imageRow').classList.remove('flex');
+    }
+
+    /* ---------- tabs / device ---------- */
+    function switchTab(target) {
+      const previewTab = $('tab-preview'), filesTab = $('tab-files');
+      const previewPanel = $('panel-preview'), filesPanel = $('panel-files');
+      const active = ['bg-light-surface-container-lowest', 'dark:bg-dark-surface-container-high', 'text-light-on-surface', 'dark:text-dark-on-surface', 'shadow-sm'];
+      const inactive = ['text-light-on-surface-variant', 'dark:text-dark-on-surface-variant'];
+      if (target === 'preview') {
+        previewTab.setAttribute('aria-selected', 'true'); filesTab.setAttribute('aria-selected', 'false');
+        previewTab.classList.add(...active); previewTab.classList.remove(...inactive);
+        filesTab.classList.remove(...active); filesTab.classList.add(...inactive);
+        previewPanel.classList.remove('hidden'); filesPanel.classList.add('hidden');
+      } else {
+        filesTab.setAttribute('aria-selected', 'true'); previewTab.setAttribute('aria-selected', 'false');
+        filesTab.classList.add(...active); filesTab.classList.remove(...inactive);
+        previewTab.classList.remove(...active); previewTab.classList.add(...inactive);
+        filesPanel.classList.remove('hidden'); previewPanel.classList.add('hidden');
+      }
+    }
+
+    function setDevice(mode, el) {
+      const vp = $('previewViewport');
+      if (mode === 'mobile') { vp.style.maxWidth = '390px'; vp.style.margin = '0 auto'; }
+      else if (mode === 'tablet') { vp.style.maxWidth = '768px'; vp.style.margin = '0 auto'; }
+      else { vp.style.maxWidth = '100%'; vp.style.margin = '0'; }
+      document.querySelectorAll('.device-btn').forEach((b) => {
+        b.classList.remove('text-light-on-surface', 'dark:text-dark-on-surface', 'bg-light-surface-container-lowest/80', 'dark:bg-dark-surface-container-high/80', 'border', 'border-light-surface-container-lowest/80', 'dark:border-dark-on-surface/15');
+        b.classList.add('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+      });
+      if (el) {
+        el.classList.remove('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+        el.classList.add('text-light-on-surface', 'dark:text-dark-on-surface', 'bg-light-surface-container-lowest/80', 'dark:bg-dark-surface-container-high/80', 'border', 'border-light-surface-container-lowest/80', 'dark:border-dark-on-surface/15');
+      }
+    }
+
+    function refreshPreview() { if (previewHtml) $('previewFrame').srcdoc = previewHtml; }
+    function openPreview() {
+      if (!previewHtml) return;
+      if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+      currentBlobUrl = URL.createObjectURL(new Blob([previewHtml], { type: 'text/html' }));
+      window.open(currentBlobUrl, '_blank');
+    }
+
+    /* ---------- error helpers ---------- */
+    function showError(msg) { errorLine.textContent = msg; errorLine.classList.remove('hidden'); }
+    function hideError() { errorLine.classList.add('hidden'); errorLine.textContent = ''; }
+
+    /* ---------- build timeline ---------- */
+    function renderSteps(steps, status) {
+      const list = $('buildSteps');
+      list.innerHTML = '';
+      if (!steps || !steps.length) {
+        list.innerHTML = '<div class="pl-3 font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Waiting…</div>';
+        return;
+      }
+      const shown = steps.slice(-8);
+      shown.forEach((s, i) => {
+        const isLast = i === shown.length - 1;
+        const row = document.createElement('div');
+        row.className = 'flex items-start justify-between gap-2 pl-3';
+        const done = !isLast || status === 'done';
+        const icon = done ? 'check_circle' : (status === 'error' ? 'error' : 'progress_activity');
+        const iconColor = status === 'error' && isLast ? 'text-light-error dark:text-dark-error' : (done ? 'text-light-tertiary dark:text-dark-tertiary' : 'text-light-primary dark:text-dark-primary');
+        row.innerHTML =
+          '<span class="flex items-center gap-2 min-w-0"><span class="material-symbols-outlined text-[15px] ' + iconColor + (isLast && status === 'running' ? ' spin' : '') + '">' + icon + '</span>' +
+          '<span class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface truncate">' + escapeHtml(STAGE_LABELS[s.stage] || s.stage) +
+          '<span class="block text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">' + escapeHtml(s.detail || '') + '</span></span></span>';
+        list.appendChild(row);
+      });
+      list.scrollTop = list.scrollHeight;
+    }
+
+    function setBuildStatus(state, text) {
+      const icon = $('buildStatusIcon');
+      icon.className = 'material-symbols-outlined text-[18px] ' + ({
+        running: 'text-light-primary dark:text-dark-primary animate-pulse',
+        done: 'text-light-tertiary dark:text-dark-tertiary',
+        error: 'text-light-error dark:text-dark-error',
+        idle: 'text-light-on-surface-variant dark:text-dark-on-surface-variant',
+      }[state] || '');
+      icon.textContent = ({ running: 'autorenew', done: 'check_circle', error: 'error', idle: 'pending' }[state] || 'pending');
+      $('buildStatusText').textContent = text;
+    }
+
+    function startElapsed() {
+      startTime = Date.now();
+      stopElapsed();
+      elapsedTimer = setInterval(() => {
+        $('buildElapsed').textContent = ((Date.now() - startTime) / 1000).toFixed(1) + 's';
+      }, 100);
+    }
+    function stopElapsed() { if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; } }
+
+    /* ---------- generate ---------- */
+    async function generate() {
+      if (isGenerating) return;
+      const prompt = promptEl.value.trim();
+      if (!prompt) { showError('Write a prompt first.'); promptEl.focus(); return; }
+      hideError();
+
+      isGenerating = true;
+      generateBtn.disabled = true;
+      generateLabel.textContent = 'Building…';
+      generateIcon.textContent = 'progress_activity';
+      generateIcon.classList.add('spin');
+      $('downloadBtn').disabled = true;
+      renderSteps([], 'running');
+      setBuildStatus('running', 'Starting build…');
+      $('techChips').innerHTML = '';
+      startElapsed();
+
+      const form = new FormData();
+      form.append('prompt', prompt);
+      if (selectedImage) form.append('reference_image', selectedImage);
+
+      try {
+        const res = await fetch(API_BASE + '/api/generate', { method: 'POST', body: form });
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          throw new Error(j.detail || ('Request failed (' + res.status + ')'));
+        }
+        const data = await res.json();
+        jobId = data.job_id;
+        await pollStatus(jobId);
+      } catch (err) {
+        const offline = err instanceof TypeError;
+        failBuild(offline ? 'Cannot reach the Genesis backend at ' + API_BASE + '. Make sure it is running.' : (err.message || 'Build failed.'));
+      } finally {
+        isGenerating = false;
+        generateBtn.disabled = false;
+        generateLabel.textContent = hasBuild ? 'Update bundle' : 'Generate';
+        generateIcon.classList.remove('spin');
+        generateIcon.textContent = 'auto_awesome';
+        $('downloadBtn').disabled = !hasBuild;
+      }
+    }
+
+    async function pollStatus(id) {
+      while (true) {
+        await sleep(1500);
+        let res;
         try {
-          const errJson = await res.json();
-          if (errJson && errJson.detail) detail = errJson.detail;
-        } catch (_) {}
-        throw new Error(detail);
+          res = await fetch(API_BASE + '/api/generate/status/' + id);
+        } catch (e) {
+          continue; // transient network hiccup — keep polling
+        }
+        if (!res.ok) throw new Error('Lost track of the build (' + res.status + ').');
+        const s = await res.json();
+        renderSteps(s.steps, s.status);
+        setBuildStatus(s.status === 'error' ? 'error' : (s.status === 'done' ? 'done' : 'running'), s.detail || STAGE_LABELS[s.stage] || 'Working…');
+
+        if (s.status === 'error') throw new Error(s.error || 'The build failed.');
+        if (s.status === 'done') {
+          const resultRes = await fetch(API_BASE + '/api/generate/result/' + id);
+          if (!resultRes.ok) throw new Error('Could not load the result.');
+          const result = await resultRes.json();
+          stopElapsed();
+          $('buildElapsed').textContent = (s.elapsed_ms / 1000).toFixed(1) + 's';
+          applyResult(result);
+          return;
+        }
       }
-
-      const data = await res.json();
-      zipSentToChat = true;
-      const bubble = pendingMsg.querySelector('.msg-bubble');
-      bubble.classList.remove('pending');
-      bubble.textContent = data.response || 'No answer returned.';
-
-    } catch (err) {
-      const bubble = pendingMsg.querySelector('.msg-bubble');
-      bubble.classList.remove('pending');
-      bubble.classList.add('error');
-      bubble.textContent = 'Couldn\'t reach the chat API (' + err.message + '). Check that the backend is running at ' + CHAT_API_URL + ' and try again.';
-    } finally {
-      chatSendBtn.disabled = false;
-      chatInput.disabled = false;
-      setStatus('ready', 'ready');
-      chatMessages.scrollTop = chatMessages.scrollHeight;
-      chatInput.focus();
-    }
-  }
-
-  chatInput.addEventListener('input', () => {
-    const n = chatInput.value.length;
-    chatCharCount.textContent = n === 0 ? 'Ready when you are.' : n + ' characters typed';
-  });
-  chatSendBtn.addEventListener('click', sendChatMessage);
-  chatInput.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') sendChatMessage();
-  });
-
-  document.querySelectorAll('#hintRow button').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (chatInput.disabled) return;
-      chatInput.value = btn.dataset.fill;
-      chatInput.dispatchEvent(new Event('input'));
-      chatInput.focus();
-    });
-  });
-
-  // ============================================================
-  // End session — wipes the current project everywhere (console
-  // pipeline state, chat history, and the saved localStorage record)
-  // so the user can start over with a brand-new prompt / thread_id.
-  // ============================================================
-  const endSessionBtn = document.getElementById('endSessionBtn');
-
-  function endSession() {
-    // drop the persisted project record entirely
-    localStorage.removeItem('ziporgProject');
-
-    // ---- reset console state ----
-    promptEl.value = '';
-    promptEl.dispatchEvent(new Event('input'));
-    clearImage();
-    resetStages();
-    outputArea.classList.remove('show');
-    statusLine.classList.remove('error');
-    statusLine.textContent = 'Waiting for a prompt.';
-    pipelineState.textContent = 'idle';
-    if (currentDownloadUrl) {
-      URL.revokeObjectURL(currentDownloadUrl);
-      currentDownloadUrl = null;
     }
 
-    // ---- reset chat state ----
-    project = null;
-    zipSentToChat = false;
-    chatMessages.innerHTML = '';
-    chatInputWrap.style.display = 'none';
-    chatInput.value = '';
-    chatInput.disabled = true;
-    chatSendBtn.disabled = true;
-    hintRow.style.display = 'none';
-    deployStrip.classList.remove('show');
-    downloadPill.style.display = 'none';
-    projectPillText.textContent = 'No project loaded';
-    emptyState.classList.add('show');
-    setStatus(null, 'idle');
+    function failBuild(msg) {
+      stopElapsed();
+      setBuildStatus('error', 'Build failed');
+      renderSteps([{ stage: 'error', detail: msg }], 'error');
+      showError(msg);
+    }
 
-    // land back on a clean console, ready for a new prompt
-    switchView('console');
-    promptEl.focus();
-  }
+    /* ---------- render result ---------- */
+    function applyResult(result) {
+      files = result.files || [];
+      previewHtml = result.preview_html || '';
+      projectName = result.project_name || 'app';
+      hasBuild = files.length > 0;
 
-  endSessionBtn.addEventListener('click', endSession);
+      $('projectName').textContent = projectName;
+      $('fileBadgeText').textContent = result.file_count + ' files · ' + formatBytes(result.total_bytes);
+      $('previewUrl').textContent = projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.preview';
+      $('downloadBtn').disabled = !hasBuild;
 
-  // ---------- single-page view switching (console <-> chat) ----------
-  // Both pages used to be separate files (index.html / chat.html) linked by
-  // normal navigation. They're now two sections of the same document, so
-  // switching "pages" just means toggling which section is visible.
-  function switchView(view) {
-    const consoleView = document.getElementById('viewConsole');
-    const chatView = document.getElementById('viewChat');
-    const isConsole = view !== 'chat';
+      const frame = $('previewFrame');
+      frame.srcdoc = previewHtml;
+      frame.classList.remove('hidden');
+      $('previewEmpty').classList.add('hidden');
 
-    consoleView.style.display = isConsole ? '' : 'none';
-    chatView.style.display = isConsole ? 'none' : '';
+      const langs = Array.from(new Set(files.map((f) => f.language).filter(Boolean)));
+      const chips = [result.stack || 'HTML + CSS + JS'].concat(langs);
+      $('techChips').innerHTML = Array.from(new Set(chips)).map((c) =>
+        '<span class="px-2.5 py-1 rounded-full bg-light-surface-container/75 dark:bg-dark-surface-container-high/75 font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">' + escapeHtml(c) + '</span>'
+      ).join('');
 
-    document.title = isConsole
-      ? 'ziporg.ai — prompt in, app out'
-      : 'ziporg.ai — chat with code';
-
-    document.querySelectorAll('.nav-link-item').forEach(el => {
-      el.classList.toggle('current', el.dataset.view === (isConsole ? 'console' : 'chat'));
-    });
-
-    history.replaceState(null, '', isConsole ? '#' : '#chat');
-    window.scrollTo({ top: 0, behavior: 'instant' });
-
-    // re-run the "deploy" simulation each time chat is opened, mirroring how
-    // a fresh navigation to chat.html used to pick up the latest build
-    if (!isConsole) loadProject();
-  }
-
-  document.querySelectorAll('[data-view]').forEach(el => {
-    el.addEventListener('click', (e) => {
-      e.preventDefault();
-      const targetView = el.dataset.view;
-      switchView(targetView);
-      const scrollTarget = el.dataset.scroll;
-      if (scrollTarget) {
-        requestAnimationFrame(() => {
-          const t = document.getElementById(scrollTarget);
-          if (t) t.scrollIntoView({ behavior: 'smooth' });
-        });
+      if (result.warnings && result.warnings.length) {
+        showError('Note: ' + result.warnings[0] + (result.warnings.length > 1 ? ' (+' + (result.warnings.length - 1) + ' more)' : ''));
       }
+
+      buildFileTree();
+      if (files.length) selectFile(files[0].name);
+      switchTab('preview');
+      setBuildStatus('done', 'Build complete');
+      renderSteps([{ stage: 'done', detail: 'Rendered ' + files.length + ' files' }], 'done');
+      generateLabel.textContent = 'Update bundle';
+    }
+
+    function buildFileTree() {
+      const tree = $('fileTree');
+      tree.innerHTML = '';
+      $('treeCount').textContent = files.length + ' files';
+      if (!files.length) {
+        tree.innerHTML = '<div class="font-body text-label-sm">No files yet.</div>';
+        return;
+      }
+      files.forEach((f) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.name = f.name;
+        btn.className = 'flex items-center gap-2 py-1.5 px-2 rounded-md text-left hover:bg-light-surface-container/60 dark:hover:bg-dark-surface-container-high/60 transition-colors';
+        btn.innerHTML = '<span class="material-symbols-outlined text-[16px]">' + iconFor(f.name) + '</span><span class="truncate">' + escapeHtml(f.name) + '</span>';
+        btn.addEventListener('click', () => selectFile(f.name));
+        tree.appendChild(btn);
+      });
+    }
+
+    function iconFor(name) {
+      if (name.endsWith('.html')) return 'description';
+      if (name.endsWith('.css')) return 'palette';
+      if (name.endsWith('.js')) return 'code';
+      if (name.endsWith('.md')) return 'article';
+      if (name.endsWith('.json')) return 'settings';
+      return 'draft';
+    }
+
+    function selectFile(name) {
+      activeFile = files.find((f) => f.name === name) || null;
+      if (!activeFile) return;
+      document.querySelectorAll('#fileTree button').forEach((b) => {
+        b.classList.toggle('bg-light-surface-variant/60', b.dataset.name === name);
+        b.classList.toggle('dark:bg-dark-surface-variant', b.dataset.name === name);
+        b.classList.toggle('text-light-primary', b.dataset.name === name);
+        b.classList.toggle('dark:text-dark-primary', b.dataset.name === name);
+        b.classList.toggle('font-medium', b.dataset.name === name);
+      });
+      const lines = activeFile.content.split('\n').length;
+      $('codeFilename').textContent = activeFile.name;
+      $('codeMeta').textContent = lines + ' lines · ' + formatBytes(activeFile.bytes);
+      const code = $('codeContent');
+      code.textContent = activeFile.content;
+      code.className = 'hljs rounded-md p-3 block text-[12.5px] language-' + (LANG_MAP[activeFile.language] || 'plaintext');
+      if (window.hljs) { try { hljs.highlightElement(code); } catch (e) {} }
+    }
+
+    async function copyCode() {
+      if (!activeFile) return;
+      try {
+        await navigator.clipboard.writeText(activeFile.content);
+        $('copyLabel').textContent = 'Copied';
+        setTimeout(() => { $('copyLabel').textContent = 'Copy'; }, 1400);
+      } catch (e) { showError('Copy failed — select the text manually.'); }
+    }
+
+    /* ---------- download ---------- */
+    async function downloadZip() {
+      if (!files.length) return;
+      if (window.JSZip) {
+        const zip = new JSZip();
+        files.forEach((f) => zip.file(f.name, f.content));
+        const blob = await zip.generateAsync({ type: 'blob' });
+        triggerDownload(URL.createObjectURL(blob), projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.zip');
+        return;
+      }
+      if (jobId) window.location.href = API_BASE + '/api/generate/zip/' + jobId;
+    }
+
+    function triggerDownload(url, filename) {
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+
+    /* ---------- utils ---------- */
+    function formatBytes(n) {
+      n = n || 0;
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+    // Keyboard: Cmd/Ctrl+Enter to generate
+    promptEl.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') generate();
     });
-  });
-
-  // land on whichever view the URL points to (supports sharing a #chat link)
-  switchView(location.hash === '#chat' ? 'chat' : 'console');
-
-</script>
-
+  </script>
 </body>
 </html>
