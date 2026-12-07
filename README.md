@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🚀 ziporg.ai
+# 🚀 GENESIS
 
 ### Prompt In. Project Out.
 
