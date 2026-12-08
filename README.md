@@ -1,274 +1,271 @@
 <div align="center">
 
-# 🚀 GENESIS
+# 🚀 Genesis Studio
 
-### Prompt In. Project Out.
+### Describe it. Watch it build.
 
-AI-powered software generation platform that turns a single natural-language prompt into a complete, downloadable, production-ready codebase.
-<img width="1450" height="832" alt="image" src="https://github.com/user-attachments/assets/84395a0f-4f62-4d8a-9f84-36db35e5244f" />
-<img width="1450" height="675" alt="image" src="https://github.com/user-attachments/assets/0eb19f8b-1a70-40ef-8653-b9687bb93e21" />
+Turn a few plain sentences, or a rough sketch, into a complete multi-file website.
+See it render live, read every line of source, and download it as a ready-to-deploy `.zip`.
 
+<a href="https://genesis-frontend-flax.vercel.app"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Genesis-6D28D9?style=for-the-badge" alt="Live demo"></a>
 
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C)
+![Gemini](https://img.shields.io/badge/Google%20Gemini-4285F4?logo=google&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-green)
 
-**[🔗 Live Demo](https://ziporg-ai.vercel.app)**
+**[🔗 genesis-frontend-flax.vercel.app](https://genesis-frontend-flax.vercel.app)**
 
 </div>
 
 ---
 
-## 📖 Overview
+## Contents
 
-Most AI coding tools generate isolated snippets that still need to be wired together by hand. **ziporg.ai** takes a different approach: it plans an entire project's architecture, generates every required file with awareness of the full codebase, packages the result into a ZIP archive, and hands back something you can actually run.
+[Overview](#overview) · [Features](#-features) · [Try it](#-try-it) · [How it works](#-how-it-works) · [Architecture](#-architecture) · [Quick start](#-quick-start) · [API](#-api-reference) · [Limits](#-limits) · [Roadmap](#-roadmap)
 
-Give it a prompt like *"Build me a personal portfolio website with HTML, CSS and JavaScript"* and get back a structured, ready-to-run project — not a fragment.
+---
+
+## Overview
+
+Most AI coding tools hand you loose snippets to wire together yourself. Genesis plans the whole project first (product identity, design tokens, screens, components, interactions), writes every file against that plan, checks its own work, and shows you the running result.
+
+**1 prompt** in → **multi-file** HTML, CSS and JS out → **live** device-sized preview → **.zip** ready to deploy.
+
+No setup, no templates to wrestle with, and the code is plain and editable.
 
 ---
 
 ## ✨ Features
 
-| | |
+| | Feature | What you get |
+|---|---|---|
+| 🌐 | **Live preview** | The site renders in a sandboxed frame, with refresh and open-in-new-tab |
+| 📱 | **Responsive testing** | Switch between desktop, tablet and mobile widths |
+| 🗂️ | **Source explorer** | File tree with syntax highlighting, line counts and one-click copy |
+| 🖼️ | **Sketch to site** | Attach a wireframe or screenshot (PNG, JPG, WebP, up to 8 MB) as visual guidance |
+| 🔍 | **Self-checking builds** | A check-and-fix stage catches broken links, missing fonts, contrast and accessibility gaps |
+| 📦 | **One-click export** | Download the full project as a `.zip` |
+| 📡 | **Live build timeline** | Design brief → Plan → Write files → Check & fix → Package |
+| 🌗 | **Light and dark themes** | Matches your system, remembers your choice |
+
+---
+
+## 🎯 Try it
+
+Open the [live demo](https://genesis-frontend-flax.vercel.app) and click **Try Genesis**, or start from one of these prompts:
+
+| Idea | Prompt |
 |---|---|
-| 🧠 | AI-powered project planning |
-| 📂 | Multi-file, context-aware code generation |
-| 📦 | Automatic ZIP packaging |
-| ⚡ | FastAPI backend |
-| 🕸️ | LangGraph workflow orchestration |
-| 🤖 | Google Gemini integration |
-| 🌐 | Simple, lightweight web interface |
-| 📥 | One-click project download |
-| 🧩 | Prompt refinement for vague/underspecified requests |
+| 🧘 Meditation app | *Breathing animation, session cards and a plan picker.* |
+| 💰 Finance dashboard | *Budget tracker, category chart and savings goals.* |
+| 📷 Photographer portfolio | *Full-screen hero, filterable gallery and a contact form.* |
+| ☕ Coffee shop site | *Tabbed menu, order cart, hours and location.* |
+
+Not happy with the first result? Change the prompt and hit **Update bundle**.
+
+---
+
+## 🧭 How it works
+
+1. **Describe your app.** Write what you want in plain English, and optionally attach a sketch.
+2. **Watch it build.** Follow the live timeline: design brief, structure plan, file writing, then an automatic check-and-fix pass.
+3. **Preview, refine, ship.** Test on desktop, tablet and mobile, tweak the prompt to iterate, then download the project.
 
 ---
 
 ## 🏗️ Architecture
 
 ```
-                    User Prompt
-                         │
-                         ▼
-                Prompt Planner (LLM)
-                         │
-                         ▼
-             Project File Architecture
-                         │
-                         ▼
-            Sequential File Generation
-                         │
-                         ▼
-              Complete Project Folder
-                         │
-                         ▼
-                  ZIP Packaging
-                         │
-                         ▼
-               Download project.zip
+Prompt (+ optional reference image)
+        │
+        ▼
+ Query optimizer ──► Image → layout schema (if image given)
+        │
+        ▼
+ Requirements ──► Product identity ──► Design system (tokens)
+                                            │
+                         ┌──────────────────┴──────────────────┐
+                         ▼                                     ▼
+              UX spec → Component spec →             Design direction
+                   Interaction spec                (signature element, copy voice)
+                         └──────────────────┬──────────────────┘
+                                            ▼
+                                 Planner (file blueprint)
+                                            │
+                                            ▼
+                      Code generator (dependency order)
+                                            │
+                                            ▼
+                    Auto-fix → Static analyzer → warnings
+                                            │
+                                            ▼
+                  Preview bundler (one self-contained HTML)
+                                            │
+                                            ▼
+                    Dashboard: preview · files · download .zip
 ```
 
-**Workflow graph (LangGraph):**
+The pipeline is a [LangGraph](https://github.com/langchain-ai/langgraph) state graph. Every node retries with exponential backoff on transient model errors (429/503).
 
-```
-START → Planner Node → Code Generator Node → END
-```
+**Automatic checks:** broken `<link>`/`<script>` references, missing `alt` text, dead links, missing viewport meta, WCAG AA contrast, unloaded Google Fonts, hardcoded colors that bypass design tokens, and malformed HTML/CSS.
+
+**Stack:** Python · FastAPI · LangGraph · LangChain · Pydantic · Google Gemini (`gemini-2.5-flash` by default) · HTML · Tailwind · vanilla JS
 
 ---
 
-## ⚙️ Tech Stack
-
-**Backend**
-- Python
-- FastAPI
-- LangGraph
-- LangChain
-- Google Gemini 2.5 Flash
-- Pydantic
-
-**Frontend**
-- HTML
-- CSS
-- JavaScript
-
-**AI**
-- Google Gemini API
-
----
-
-## 📁 Project Structure
+## 📁 Project structure
 
 ```
-ziporg-ai/
-├── backend/
-│   ├── .gitignore
-│   ├── main.py
-│   ├── phase1.py
-│   ├── phase2.py
-│   ├── phase2_planner.py
-│   ├── requirements.txt
-│
-├── frontend/
-│   └── index.html
-│
+genesis/
+├── server.py            # FastAPI app: API, landing and dashboard routes
+├── pipeline.py          # LangGraph generation pipeline
+├── preview_bundler.py   # Inlines CSS/JS/images into one preview document
+├── landing.html         # Landing page
+├── dashboard.html       # Studio: prompt, timeline, preview, files, download
+├── requirements.txt
+├── .env                 # not committed
 └── README.md
 ```
 
 ---
 
-## 🚀 How It Works
-
-1. **User enters a prompt**
-   ```
-   Build me a personal portfolio website with HTML, CSS and JavaScript.
-   ```
-
-2. **AI Planner** analyzes the request and determines:
-   - Project type
-   - Required files
-   - Programming language(s)
-   - Dependencies
-   - Generation order
-
-3. **Code Generation** — each file is generated individually while the model stays aware of the overall project structure, producing consistent, connected output instead of disjointed snippets.
-
-4. **Packaging** — the finished project is automatically zipped.
-
-5. **Download** — the user receives a ready-to-run `project.zip`.
-
----
-
-## 📦 Installation
+## 🚀 Quick start
 
 ```bash
-# Clone the repository
 git clone https://github.com/omprakash20071125-a11y/ziporg-ai.git
 cd ziporg-ai
 
-# Create a virtual environment
 python3 -m venv venv
-
-# macOS/Linux
-source venv/bin/activate
-
-# Windows
-venv\Scripts\activate
-
-# Install dependencies
-pip install -r backend/requirements.txt
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements.txt
 ```
 
----
-
-## 🔑 Environment Variables
-
-Create a `.env` file inside `backend/` (this file is git-ignored and should never be committed):
+Create a `.env` next to `server.py`:
 
 ```env
-GOOGLE_API_KEY=YOUR_GEMINI_API_KEY
+GOOGLE_API_KEY=your_gemini_api_key
+
+# optional
+GEMINI_MODEL=gemini-2.5-flash
+GEMINI_CODING_MODEL=gemini-2.5-flash
 ```
 
----
-
-## ▶️ Running the Backend
+Run it:
 
 ```bash
-cd backend
-uvicorn main:app --reload
+uvicorn server:app --reload --port 8000
 ```
 
-- API: `http://127.0.0.1:8000`
-- Swagger docs: `http://127.0.0.1:8000/docs`
+| URL | Page |
+|---|---|
+| `http://127.0.0.1:8000/` | Landing page |
+| `http://127.0.0.1:8000/dashboard` | Studio |
+| `http://127.0.0.1:8000/docs` | Swagger API docs |
 
-## 🌐 Running the Frontend
+### Deploying
 
-Open `frontend/index.html` with a local server (e.g. VS Code Live Server), or use the hosted version at the [live demo](https://ziporg-ai.vercel.app).
+The live demo serves the frontend from Vercel. Generation needs the **backend running and reachable**, so host `server.py` on any Python host (Render, Railway, Fly.io, a VPS) and point the frontend at it before the dashboard script runs:
+
+```html
+<script>window.GENESIS_API_BASE = "https://your-backend.example.com";</script>
+```
+
+Allow your frontend's origin in the backend's CORS settings.
 
 ---
 
-## 📡 API Reference
+## 📡 API reference
 
-### Generate Project
+Builds run as background jobs. The studio starts one, then polls for progress.
 
-`POST /generate`
+**`POST /api/generate`**: `multipart/form-data` with `prompt` (required) and `reference_image` (optional). Returns `{ "job_id": "..." }`.
 
-**Request**
+**`GET /api/generate/status/{job_id}`**
+
 ```json
 {
-  "prompt": "Build me a calculator application."
+  "status": "running | done | error",
+  "stage": "designing | planning | generating | analyzing | packaging | done",
+  "detail": "Writing styles.css (2/3)",
+  "steps": [{ "stage": "designing", "detail": "..." }],
+  "elapsed_ms": 18240,
+  "error": null
 }
 ```
 
-**Response**
+**`GET /api/generate/result/{job_id}`**: available once `status` is `done`.
 
-Returns a downloadable `project.zip` containing the generated codebase.
+```json
+{
+  "project_name": "calm-meditation",
+  "stack": "HTML + CSS + JavaScript",
+  "file_count": 6,
+  "total_bytes": 18842,
+  "files": [{ "name": "index.html", "language": "HTML", "bytes": 5120, "content": "..." }],
+  "preview_html": "<!doctype html>...",
+  "warnings": []
+}
+```
+
+**`GET /api/generate/zip/{job_id}`**: downloads `genesis-site.zip`.
+
+---
+
+## ❓ FAQ
+
+**What does Genesis produce?**
+A complete static website: HTML, CSS and JavaScript files that run in any browser without a build step.
+
+**Can I edit the result?**
+Yes. It is plain, readable code. Refine by changing the prompt and hitting **Update bundle**, or download the `.zip` and edit it in your own editor.
+
+**Can I use a sketch instead of words?**
+Attach a PNG, JPG or WebP (up to 8 MB) next to your prompt and Genesis uses it to guide layout and style.
+
+**Do I need to install anything?**
+Not to use the hosted studio. To run it yourself you need Python and a Gemini API key.
+
+---
+
+## ⚠️ Limits
+
+- Output is a **static site** only. Genesis does not generate backends or build tooling.
+- The preview is one self-contained document, so links between pages in a multi-page site show only the first page. The downloaded `.zip` keeps the real files.
+- Jobs are stored in memory and are lost when the server restarts.
+- Free-tier Gemini quotas can slow or interrupt long builds. Failed calls are retried automatically.
 
 ---
 
 ## 🗺️ Roadmap
 
-**Phase 1 — Complete**
-- Prompt-to-project generation
-- Multi-file, context-aware code output
-- ZIP packaging & download
-- FastAPI + LangGraph pipeline
+**Done**: prompt-to-project generation · reference-image analysis · design, UX, component and interaction specs · automatic checks and fixes · live timeline, preview and source viewer · landing page and studio · `.zip` export
 
-**Phase 2 — Complete**
-- Prompt query optimization — refine and clarify vague/underspecified prompts with the user before generation
-- Support for cloning/replicating real-world web app structures and UX patterns from a description
-- Streaming generation with live progress updates
-- Project templates and reusable scaffolds
+**Next**: follow-up prompts that refine the same project · working page-to-page navigation in the preview · parallel file generation for faster builds · reading an existing site by URL as a reference · persistent job storage
 
-**Phase 3 — In Progress**
-- Image analysis — accept an uploaded image (e.g. a design mockup, screenshot, or reference UI) and let the AI planner interpret it as part of the generation input
-- Image-to-code assistance — pull layout, color, and component cues from an analyzed image to inform the generated frontend
-- Improved web-page content reading — stronger extraction and understanding of an existing site's structure, text, and layout when a URL or page is provided as reference
-- Reference-aware regeneration — use the read page content to keep generated pages consistent with the source's tone, sections, and information architecture
-- Basic accessibility pass on generated pages (alt text for images, semantic HTML checks)
-- Prompt history within a session, so follow-up prompts can refine the same project instead of starting over
-
-**Future**
-- User authentication
-- Project history & versioning
-- Cloud storage for generated projects
-- Stripe subscription / usage tiers
-- Team workspaces
-- Custom/pluggable AI models
-- Docker export
-- Git repository export
-- One-click deployment
+**Later**: authentication and project history · cloud storage · Git export and one-click deploy · pluggable AI models
 
 ---
 
 ## 🤝 Contributing
 
-Contributions are welcome. If you'd like to improve ziporg.ai, please open an issue or submit a pull request.
-
----
+Issues and pull requests are welcome.
 
 ## 📜 License
 
-Licensed under the [MIT License](LICENSE).
-
----
+[MIT](LICENSE)
 
 ## 👨‍💻 Author
 
-**Om Prakash Gupta**
-AI Engineer · Full-Stack AI Developer
-
-[GitHub](https://github.com/omprakash20071125-a11y)
-
----
-
-## ⭐ Support
-
-If this project helped you, consider giving it a star on GitHub — it helps others discover it and supports continued development.
+**Om Prakash Gupta**: AI Engineer, Full-Stack AI Developer · [GitHub](https://github.com/omprakash20071125-a11y)
 
 ---
 
 <div align="center">
 
-### 💡 Vision
+**Describe it. Watch it build.**
 
-The long-term vision of **ziporg.ai** is to become an AI software engineer capable of turning ideas into production-ready applications — not isolated snippets, but complete, structured, maintainable projects developers can run, extend, and deploy immediately.
-
-**Prompt In. Project Out.**
+If Genesis helped you, a ⭐ on GitHub helps others find it.
 
 </div>
